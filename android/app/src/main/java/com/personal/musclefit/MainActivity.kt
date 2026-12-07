@@ -32,14 +32,20 @@ class MainActivity : ComponentActivity() {
                 var reps by rememberSaveable { mutableIntStateOf(10) }
                 var total by remember { mutableIntStateOf(prefs.getInt("sets", 0)) }
                 var anatomy by rememberSaveable { mutableStateOf(true) }
+                var reset by remember { mutableIntStateOf(0) }
+                var playing by rememberSaveable { mutableStateOf(true) }
+                var menu by remember { mutableStateOf(false) }
                 val filename = slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("MuscleFit Native", style = MaterialTheme.typography.headlineMedium)
                         Text("3D exercise laboratory • offline")
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            exercises.forEach { name ->
-                                FilterChip(selected = selected == name, onClick = { selected = name }, label = { Text(name) })
+                        Box {
+                            OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose exercise: $selected  ▾") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                exercises.forEach { name ->
+                                    DropdownMenuItem(text = { Text(name) }, onClick = { selected = name; menu = false; reset++ })
+                                }
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -50,12 +56,16 @@ class MainActivity : ComponentActivity() {
                         Text("Red: primary muscles • Orange: secondary muscles")
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (filename in available) {
-                                key(filename) { NativeViewer("models/" + filename, Modifier.fillMaxSize()) }
+                                key(filename, reset, playing) { NativeViewer("models/" + filename, playing, Modifier.fillMaxSize()) }
                             } else {
                                 Text("Model not bundled. Run the asset exporter before building.")
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { playing = !playing }) { Text(if (playing) "Stop" else "Play") }
+                            OutlinedButton(onClick = { reset++ }) { Text("Reset view") }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { reps = (reps - 1).coerceAtLeast(1) }) { Text("−") }
                             Text("$reps reps", modifier = Modifier.padding(top = 12.dp))
                             OutlinedButton(onClick = { reps = (reps + 1).coerceAtMost(100) }) { Text("+") }
@@ -74,7 +84,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NativeViewer(path: String, modifier: Modifier) {
+private fun NativeViewer(path: String, playing: Boolean, modifier: Modifier) {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
     Scene(
@@ -82,7 +92,7 @@ private fun NativeViewer(path: String, modifier: Modifier) {
         engine = engine,
         modelLoader = loader,
         childNodes = rememberNodes {
-            add(ModelNode(modelInstance = loader.createModelInstance(path), scaleToUnits = 1.6f, autoAnimate = true))
+            add(ModelNode(modelInstance = loader.createModelInstance(path), autoAnimate = playing))
         }
     )
 }

@@ -19,9 +19,20 @@ window.exportExercise = async (name, anatomy) => {
     }
   });
   const times = Array.from({length: 61}, (_,i) => i / 30);
+  const bounds = new T.Box3();
+  const sample = new T.Vector3();
   const values = animated.map(() => ({p:[],q:[]}));
   times.forEach((_,i) => {
     athlete.pose(name, i / 60);
+    root.updateMatrixWorld(true);
+    root.traverseVisible(mesh => {
+      if (!mesh.isMesh) return;
+      const pos = mesh.geometry.attributes.position;
+      for (let k = 0; k < pos.count; k++) {
+        mesh.getVertexPosition(k, sample).applyMatrix4(mesh.matrixWorld);
+        bounds.expandByPoint(sample);
+      }
+    });
     animated.forEach((node,j) => {
       const val = values[j];
       val.p.push(...node.position.toArray());
@@ -37,7 +48,15 @@ window.exportExercise = async (name, anatomy) => {
     new T.QuaternionKeyframeTrack(node.name+'.quaternion',times,values[i].q)
   ]);
   const clip = new T.AnimationClip(name,2,tracks);
-  const buffer = await new GLTFExporter().parseAsync(root,{binary:true,animations:[clip],onlyVisible:true});
+  const center = bounds.getCenter(new T.Vector3());
+  const size = bounds.getSize(new T.Vector3());
+  const factor = 0.95 / Math.max(size.x, size.y, size.z);
+  const wrapper = new T.Group();
+  wrapper.add(root);
+  root.position.copy(center).multiplyScalar(-factor);
+  root.scale.setScalar(factor);
+  wrapper.updateMatrixWorld(true);
+  const buffer = await new GLTFExporter().parseAsync(wrapper,{binary:true,animations:[clip],onlyVisible:true});
   const url = URL.createObjectURL(new Blob([buffer],{type:'model/gltf-binary'}));
   const a = document.createElement('a');
   a.href=url; a.download=name.toLowerCase().replaceAll(' ','-')+(anatomy?'-anatomy':'-studio')+'.glb'; a.click();
