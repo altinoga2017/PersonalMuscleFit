@@ -7,7 +7,7 @@ import {createAthlete, muscleGroups} from '/athlete.js';
 import {GLTFExporter} from '/android/tools/node_modules/three/examples/jsm/exporters/GLTFExporter.js';
 window.exerciseNames = Object.keys(muscleGroups);
 window.exportExercise = async (name, anatomy) => {
-  const athlete = createAthlete(window.ATLAS_MODEL_DATA);
+  const athlete = createAthlete(window.ATLAS_MODEL_DATA, {fitnessV2: true});
   athlete.setExercise(name, anatomy);
   athlete.pose(name, 0);
   const root = athlete.root;

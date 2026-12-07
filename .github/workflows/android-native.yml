@@ -1,7 +1,7 @@
 name: Android Native
 on:
   push:
-    branches: [android-native]
+    branches: [android-native, fitness-body-v2]
     paths:
       - 'android/**'
       - 'athlete.js'
@@ -43,6 +43,6 @@ jobs:
       - run: gradle -p android :app:assembleDebug :app:lintDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: PersonalMuscleFit-Android-debug
+          name: PersonalMuscleFit-VisualPreview-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

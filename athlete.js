@@ -81,7 +81,7 @@ function makeDumbbell() {
   return weight;
 }
 
-export function createAthlete(data) {
+export function createAthlete(data, {fitnessV2 = false} = {}) {
   const {arrays, landmarks} = data;
   const points = decode(arrays.positionF32, Float32Array);
   const normals = Float32Array.from(decode(arrays.normalI8, Int8Array), n => n / 127);
@@ -94,7 +94,7 @@ export function createAthlete(data) {
     const abdomen = bell(.042, 1.251, .035, .033) + bell(.046, 1.179, .038, .034)
       + bell(.042, 1.108, .035, .034) + .55 * bell(.035, 1.044, .033, .035);
     const oblique = bell(.108, 1.146 + .55 * lateral, .025, .085);
-    return .008 * pec + .005 * abdomen + .003 * oblique;
+    return (fitnessV2 ? .015 : .008) * pec + (fitnessV2 ? .009 : .005) * abdomen + (fitnessV2 ? .005 : .003) * oblique;
   }
   const step = .001;
   for (let i = 0; i < points.length; i += 3) {
@@ -255,7 +255,7 @@ export function createAthlete(data) {
   for (const group of Object.keys(muscleNames)) {
     const coverage = new Float32Array(count);
     for (const i of indices[group]) coverage[i] = 1;
-    masks[group] = diffuse(diffuse(coverage));
+    masks[group] = fitnessV2 ? diffuse(coverage).map(x => T.MathUtils.smoothstep(x, .20, .80)) : diffuse(diffuse(coverage));
   }
 
   const neutral = new Float32Array(points.length);
@@ -304,7 +304,7 @@ export function createAthlete(data) {
     surface.material.vertexColors = true;
     surface.geometry.setAttribute('color', new T.BufferAttribute(new Float32Array(points.length), 3));
   }
-  body.material.roughness = .59;
+  body.material.roughness = fitnessV2 ? .76 : .59;
   body.castShadow = true;
   shorts.castShadow = true;
   const dumbbell = makeDumbbell();
@@ -343,7 +343,7 @@ export function createAthlete(data) {
     const primary = (groups?.primary || []).map(id => masks[id]);
     const secondary = (groups?.secondary || []).map(id => masks[id]);
     const red = new T.Color(0xc63834), amber = new T.Color(0xe18b39);
-    const stone = new T.Color(0xaeb3b1);
+    const stone = new T.Color(fitnessV2 ? 0xb7bec3 : 0xaeb3b1);
     const fabric = new T.Color(0x1f3039), panel = new T.Color(0x4e666b);
     for (const mesh of [body, shorts]) {
       const colors = mesh.geometry.attributes.color;
