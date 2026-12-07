@@ -11,7 +11,7 @@ window.renderReview = (name, phase, angle, upgraded, neutral) => {
   athlete.setExercise(name, true);
   athlete.pose(name, phase);
   if (neutral) athlete.root.traverseVisible(m => {
-    if(m.isSkinnedMesh && m.geometry.attributes.color) {
+    if(m.isSkinnedMesh && m.geometry.attributes.color && m.geometry.attributes.position === athlete.root.children.find(n=>n.isSkinnedMesh)?.geometry.attributes.position) {
       m.material.vertexColors = false;
       m.material.color.set(0xb7bec3);
       m.material.needsUpdate = true;

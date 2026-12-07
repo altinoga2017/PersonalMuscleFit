@@ -1,0 +1,5 @@
+# Alpha 05 — review-driven corrections, not G1 approval
+
+Alpha04 run 47942073791 generated the 36 comparison PNGs. Inspection: incremental silhouette change only; back/arms still underdefined; squat glutes lost behind uncolored shorts. G1 not passed. Alpha05 restores a schematic covered-muscle overlay in Anatomy mode only; Studio keeps shorts dark. Raises bounded relief on limbs and back modestly, without changing skeleton or weights. Expands comparison to 72 images (four phases, three angles, three exercises, two variants). The neutral review preserves the clothing color. These are still experiments on FormLab CC0 geometry, not a new professionally sculpted asset. No corrective morphs or retargeting implemented.
+
+Next asset admission: obtain an editable MPFB/custom model with explicit asset license, preserve provenance, inspect neutral topology, UVs, normals and mesh sections, establish joint mapping and normalized skin weights, test shoulder/elbow/hip/knee flexion, export and compare against FormLab. Do not claim acceptance until those checks and Android visual review pass.

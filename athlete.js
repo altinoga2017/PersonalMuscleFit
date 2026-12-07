@@ -130,7 +130,7 @@ export function createAthlete(data, {fitnessV2 = false} = {}) {
       return .4*x + .6*sum/ns.size;
     });
     const relief = new Float32Array(count);
-    const amplitudes = {shoulders:.007,biceps:.006,triceps:.005,back:.007,traps:.004,quads:.007,hamstrings:.005,calves:.005};
+    const amplitudes = {shoulders:.010,biceps:.009,triceps:.008,back:.012,traps:.006,quads:.010,hamstrings:.008,calves:.007};
     for (const [group, amplitude] of Object.entries(amplitudes)) {
       const coverage = new Float32Array(count);
       for (const i of indices[group] || []) if (bodyVertices.has(i)) coverage[i] = 1;
@@ -401,7 +401,14 @@ export function createAthlete(data, {fitnessV2 = false} = {}) {
         let hot = 0, warm = 0;
         for (const mask of primary) hot = Math.max(hot, mask[i]);
         for (const mask of secondary) warm = Math.max(warm, mask[i]);
-        if (fitnessV2 && mesh === shorts) { hot = 0; warm = 0; }
+        if (fitnessV2 && mesh === shorts) {
+          if (!anatomyView) { hot = 0; warm = 0; }
+          else {
+            // Anatomy mode shows the covered muscle as a schematic overlay,
+            // on neutral clothing, without claiming an exposed muscle mesh.
+            tone.copy(stone).multiplyScalar(shade[i]);
+          }
+        }
         tone.lerp(amber, warm * .88).lerp(red, hot * .94)
           .multiplyScalar(1 - Math.max(hot, warm) * (1 - shade[i]));
         colors.setXYZ(i, tone.r, tone.g, tone.b);
