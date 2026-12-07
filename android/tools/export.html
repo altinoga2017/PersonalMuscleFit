@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"/assets/vendor/three.module.min.js"}}</script>
+<script src="/assets/athlete-model.js"></script>
+<script type="module">
+import * as T from 'three';
+import {createAthlete, muscleGroups} from '/athlete.js';
+import {GLTFExporter} from '/android/tools/node_modules/three/examples/jsm/exporters/GLTFExporter.js';
+window.exerciseNames = Object.keys(muscleGroups);
+window.exportExercise = async (name, anatomy) => {
+  const athlete = createAthlete(window.ATLAS_MODEL_DATA);
+  athlete.setExercise(name, anatomy);
+  athlete.pose(name, 0);
+  const root = athlete.root;
+  const animated = [];
+  root.traverse(node => {
+    if (node.isBone || (node.isGroup && node.parent === root && node.visible && node.children.some(c => c.isMesh))) {
+      node.name = 'joint_' + animated.length;
+      animated.push(node);
+    }
+  });
+  const times = Array.from({length: 61}, (_,i) => i / 30);
+  const values = animated.map(() => ({p:[],q:[]}));
+  times.forEach((_,i) => {
+    athlete.pose(name, i / 60);
+    animated.forEach((node,j) => {
+      const val = values[j];
+      val.p.push(...node.position.toArray());
+      const q = node.quaternion.toArray();
+      if (val.q.length && q.reduce((sum,x,k)=>sum+x*val.q[val.q.length-4+k],0)<0) q.forEach((x,k)=>q[k]=-x);
+      val.q.push(...q);
+    });
+  });
+  athlete.pose(name,0);
+  root.updateMatrixWorld(true);
+  const tracks = animated.flatMap((node,i)=>[
+    new T.VectorKeyframeTrack(node.name+'.position',times,values[i].p),
+    new T.QuaternionKeyframeTrack(node.name+'.quaternion',times,values[i].q)
+  ]);
+  const clip = new T.AnimationClip(name,2,tracks);
+  const buffer = await new GLTFExporter().parseAsync(root,{binary:true,animations:[clip],onlyVisible:true});
+  const url = URL.createObjectURL(new Blob([buffer],{type:'model/gltf-binary'}));
+  const a = document.createElement('a');
+  a.href=url; a.download=name.toLowerCase().replaceAll(' ','-')+(anatomy?'-anatomy':'-studio')+'.glb'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+};
+</script>
