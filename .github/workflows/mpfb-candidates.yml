@@ -24,6 +24,7 @@ jobs:
           tar -xJf /tmp/blender.tar.xz -C /tmp
       - name: Generate candidate assets
         run: |
+          export BLENDER_USER_RESOURCES="$RUNNER_TEMP/musclefit-blender"
           export MF_MPFB_SOURCE=/tmp/mpfb2
           export MF_GENERATOR="$PWD/android/tools/mpfb/generate.py"
           export MF_OUTPUT="$PWD/android/build/mpfb-candidates"

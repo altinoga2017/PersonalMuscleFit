@@ -1,9 +1,11 @@
-"""Run in Blender >=4.2 with pinned MPFB available on sys.path."""
+"""Generate candidates after MPFB extension registration."""
 import bpy, sys, json, math, os
 from pathlib import Path
 from mathutils import Vector
-from mpfb.services.humanservice import HumanService
-from mpfb.services.targetservice import TargetService
+from importlib import import_module
+module = os.environ['MF_MPFB_MODULE']
+HumanService = import_module(module + '.services.humanservice').HumanService
+TargetService = import_module(module + '.services.targetservice').TargetService
 out = Path(os.environ["MF_OUTPUT"])
 out.mkdir(parents=True, exist_ok=True)
 bpy.ops.object.select_all(action='SELECT')
