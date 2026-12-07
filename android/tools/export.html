@@ -6,6 +6,46 @@ import * as T from 'three';
 import {createAthlete, muscleGroups} from '/athlete.js';
 import {GLTFExporter} from '/android/tools/node_modules/three/examples/jsm/exporters/GLTFExporter.js';
 window.exerciseNames = Object.keys(muscleGroups);
+window.renderReview = (name, phase, angle, upgraded, neutral) => {
+  const athlete = createAthlete(window.ATLAS_MODEL_DATA, {fitnessV2: upgraded});
+  athlete.setExercise(name, true);
+  athlete.pose(name, phase);
+  if (neutral) athlete.root.traverseVisible(m => {
+    if(m.isSkinnedMesh && m.geometry.attributes.color) {
+      m.material.vertexColors = false;
+      m.material.color.set(0xb7bec3);
+      m.material.needsUpdate = true;
+    }
+  });
+  const scene = new T.Scene();
+  scene.background = new T.Color(0xe7eaed);
+  scene.add(athlete.root);
+  scene.add(new T.HemisphereLight(0xffffff,0x626978,2.1));
+  const key = new T.DirectionalLight(0xffffff,2.8); key.position.set(3,5,4); scene.add(key);
+  const fill = new T.DirectionalLight(0xffffff,1.2); fill.position.set(-3,2,-4); scene.add(fill);
+  athlete.root.updateMatrixWorld(true);
+  const bounds = new T.Box3();
+  const p = new T.Vector3();
+  athlete.root.traverseVisible(m => {
+    if(!m.isMesh) return;
+    for(let i=0;i<m.geometry.attributes.position.count;i++) {
+      m.getVertexPosition(i,p).applyMatrix4(m.matrixWorld); bounds.expandByPoint(p);
+    }
+  });
+  const center = bounds.getCenter(new T.Vector3());
+  const radius = bounds.getSize(new T.Vector3()).length()/2;
+  const camera = new T.PerspectiveCamera(38,1,.01,100);
+  camera.position.copy(center).add(new T.Vector3(Math.sin(angle),.22,Math.cos(angle)).normalize().multiplyScalar(radius/Math.sin(19*Math.PI/180)*1.08));
+  camera.lookAt(center);
+  const renderer = new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+  renderer.setSize(720,720); renderer.render(scene,camera);
+  const png = renderer.domElement.toDataURL('image/png');
+  const geometries=new Set(), materials=new Set(), textures=new Set();
+  scene.traverse(m=>{if(m.geometry)geometries.add(m.geometry);if(m.material){materials.add(m.material);if(m.material.map)textures.add(m.material.map);}});
+  geometries.forEach(g=>g.dispose()); materials.forEach(m=>m.dispose()); textures.forEach(t=>t.dispose());
+  renderer.dispose(); renderer.forceContextLoss();
+  return png.split(',')[1];
+};
 window.exportExercise = async (name, anatomy) => {
   const athlete = createAthlete(window.ATLAS_MODEL_DATA, {fitnessV2: true});
   athlete.setExercise(name, anatomy);

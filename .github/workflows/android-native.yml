@@ -40,6 +40,12 @@ jobs:
           trap 'kill "$server" || true' EXIT
           for attempt in {1..20}; do curl -fsS http://127.0.0.1:8000/android/tools/export.html >/dev/null && break; sleep 1; done
           node android/tools/export.mjs
+          node android/tools/review.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MuscleFit-Body-Comparison
+          path: android/build/visual-review/*.png
+          if-no-files-found: error
       - run: gradle -p android :app:assembleDebug :app:lintDebug
       - uses: actions/upload-artifact@v4
         with:

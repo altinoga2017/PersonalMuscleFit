@@ -21,6 +21,12 @@ try {
     if(b.toString('ascii',0,4)!=='glTF'||b.readUInt32LE(8)!==b.length) throw Error('Invalid GLB '+path);
     const json=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
     if(!json.skins?.length||!json.animations?.[0]?.channels?.length) throw Error('Missing rig/animation '+path);
+    for(const skin of json.skins) {
+      if(!skin.joints?.length || skin.joints.some(j=>!json.nodes?.[j])) throw Error('Invalid joint references '+path);
+    }
+    for(const clip of json.animations) for(const channel of clip.channels) {
+      if(!json.nodes?.[channel.target.node] || !clip.samplers?.[channel.sampler]) throw Error('Invalid animation channel '+path);
+    }
     console.log(file.suggestedFilename(),b.length);
   }
 } finally { await browser.close(); }

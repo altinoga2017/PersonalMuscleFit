@@ -114,6 +114,49 @@ export function createAthlete(data, {fitnessV2 = false} = {}) {
   const joints = decode(arrays.jointsU8, Uint8Array);
   const weights = Float32Array.from(decode(arrays.weightsU8, Uint8Array), n => n / 255);
   const indices = Object.fromEntries(Object.entries(arrays.indicesU16).map(([name, source]) => [name, decode(source, Uint16Array)]));
+  // Small, mask-bounded relief pass on the existing rig. No bone or joint
+  // positions are changed. Taper at mask boundaries rather than scaling limbs.
+  if (fitnessV2) {
+    const count = points.length / 3;
+    const neighbors = Array.from({length: count}, () => new Set());
+    const bodyVertices = new Set(indices.body);
+    for (let i = 0; i < indices.body.length; i += 3) {
+      const [a,b,c] = indices.body.subarray(i,i+3);
+      neighbors[a].add(b).add(c); neighbors[b].add(a).add(c); neighbors[c].add(a).add(b);
+    }
+    const smooth = a => a.map((x,i) => {
+      const ns = neighbors[i]; if (!ns.size) return x;
+      let sum = 0; for (const j of ns) sum += a[j];
+      return .4*x + .6*sum/ns.size;
+    });
+    const relief = new Float32Array(count);
+    const amplitudes = {shoulders:.007,biceps:.006,triceps:.005,back:.007,traps:.004,quads:.007,hamstrings:.005,calves:.005};
+    for (const [group, amplitude] of Object.entries(amplitudes)) {
+      const coverage = new Float32Array(count);
+      for (const i of indices[group] || []) if (bodyVertices.has(i)) coverage[i] = 1;
+      const mask = smooth(smooth(coverage));
+      for (let i = 0; i < count; i++) {
+        const x = T.MathUtils.smoothstep(mask[i], .30, .95);
+        relief[i] = Math.max(relief[i], amplitude*x);
+      }
+    }
+    const field = smooth(relief);
+    // Estimate gradient on the original surface for a smooth normal correction.
+    const original = points.slice();
+    for (const i of bodyVertices) {
+      const p = v().fromArray(original,i*3);
+      const n = v().fromArray(normals,i*3).normalize();
+      const g = v(0,0,0);
+      let k = 0;
+      for (const j of neighbors[i]) {
+        const d = v().fromArray(original,j*3).sub(p);
+        d.addScaledVector(n,-d.dot(n));
+        if (d.lengthSq() > 1e-9) { g.addScaledVector(d,(field[j]-field[i])/d.lengthSq()); k++; }
+      }
+      p.addScaledVector(n,field[i]).toArray(points,i*3);
+      if(k) n.addScaledVector(g,-2/k).normalize().toArray(normals,i*3);
+    }
+  }
   const anatomy = Object.fromEntries(data.bones.map(({name, start, end}) => [
     name, {start: v(...start), end: v(...end)},
   ]));
@@ -358,6 +401,7 @@ export function createAthlete(data, {fitnessV2 = false} = {}) {
         let hot = 0, warm = 0;
         for (const mask of primary) hot = Math.max(hot, mask[i]);
         for (const mask of secondary) warm = Math.max(warm, mask[i]);
+        if (fitnessV2 && mesh === shorts) { hot = 0; warm = 0; }
         tone.lerp(amber, warm * .88).lerp(red, hot * .94)
           .multiplyScalar(1 - Math.max(hot, warm) * (1 - shade[i]));
         colors.setXYZ(i, tone.r, tone.g, tone.b);
