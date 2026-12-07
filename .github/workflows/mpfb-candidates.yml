@@ -32,6 +32,7 @@ jobs:
           cp /tmp/mpfb2/LICENSE.ASSETS.md "$MF_OUTPUT/"
           test -s "$MF_OUTPUT/athletic.glb"
           test -s "$MF_OUTPUT/defined.glb"
+          python3 android/tools/mpfb/validate.py "$MF_OUTPUT"
           sha256sum "$MF_OUTPUT"/*.glb > "$MF_OUTPUT/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         with:

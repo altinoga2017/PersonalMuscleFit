@@ -1,0 +1,31 @@
+"""Validate the generated GLB skin attributes without external dependencies."""
+import json, struct, math, sys
+from pathlib import Path
+def validate(path):
+    data=path.read_bytes()
+    magic,version,length=struct.unpack_from('<4sII',data)
+    assert (magic,version,length)==(b'glTF',2,len(data)),path
+    size,kind=struct.unpack_from('<I4s',data,12)
+    assert kind==b'JSON'
+    j=json.loads(data[20:20+size])
+    binary=data[28+size:]
+    def read(i):
+        a=j['accessors'][i]; v=j['bufferViews'][a['bufferView']]
+        typ={5126:'f',5123:'H',5121:'B',5125:'I'}[a['componentType']]
+        n={'SCALAR':1,'VEC2':2,'VEC3':3,'VEC4':4,'MAT4':16}[a['type']]
+        fmt='<'+typ*n; stride=v.get('byteStride',struct.calcsize(fmt))
+        offset=v.get('byteOffset',0)+a.get('byteOffset',0)
+        return [struct.unpack_from(fmt,binary,offset+k*stride) for k in range(a['count'])]
+    for node in j['nodes']:
+        if 'skin' not in node: continue
+        skin=j['skins'][node['skin']]
+        assert all(0<=i<len(j['nodes']) for i in skin['joints'])
+        for p in j['meshes'][node['mesh']]['primitives']:
+            a=p['attributes']; weights=read(a['WEIGHTS_0']); joints=read(a['JOINTS_0']); positions=read(a['POSITION']); normals=read(a['NORMAL'])
+            assert len(weights)==len(joints)==len(positions)==len(normals)
+            assert all(math.isfinite(x) for row in positions for x in row)
+            assert all(abs(sum(x*x for x in row)-1)<.001 for row in normals)
+            assert all(all(math.isfinite(x) and x>=0 for x in row) and abs(sum(row)-1)<.001 for row in weights)
+            assert all(all(0<=x<len(skin['joints']) for x in row) for row in joints)
+    print(path.name, 'PASS')
+for path in sorted(Path(sys.argv[1]).glob('*.glb')): validate(path)

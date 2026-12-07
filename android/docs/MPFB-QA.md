@@ -1,0 +1,3 @@
+# Candidate QA
+Run 47945393768 succeeded. Both actual exported GLBs inspected: 13,380 source vertices; 14,517 exported vertices; 26,756 triangles; 163 skin joints; maximum weight sum error 1.79e-7; normals approximately unit length; valid joint indices. Athletic SHA256 10ea20b6a2c79da31ac6f90214f8cd310af5e5d7b493a364c5df772921d8ab10; Defined SHA256 b8cc87600ae745965476dfe6421dbd65192c39008afbc829ecf5e207bd3d804f.
+Next CI adds isolated elbow, shoulder, hip and knee stress poses and edge distortion statistics. These are deliberately not biomechanically validated exercise animations. Visual approval, clothing, corrective morphs, retargeting and muscle segmentation remain open. No Android integration yet. G1 remains open.
