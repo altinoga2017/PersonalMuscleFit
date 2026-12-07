@@ -1,0 +1,39 @@
+name: MPFB Body Candidates
+on:
+  push:
+    branches: [fitness-body-v2]
+    paths:
+      - 'android/tools/mpfb/**'
+      - '.github/workflows/mpfb-candidates.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MF_MPFB_REV: 3dd4b202ab5c2f1ac47e391d89302e0258ca3803
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned MPFB and Blender
+        run: |
+          git clone https://github.com/makehumancommunity/mpfb2.git /tmp/mpfb2
+          git -C /tmp/mpfb2 checkout --detach "$MF_MPFB_REV"
+          curl -fL --retry 3 https://download.blender.org/release/Blender4.5/blender-4.5.3-linux-x64.tar.xz -o /tmp/blender.tar.xz
+          tar -xJf /tmp/blender.tar.xz -C /tmp
+      - name: Generate candidate assets
+        run: |
+          export MF_MPFB_SOURCE=/tmp/mpfb2
+          export MF_GENERATOR="$PWD/android/tools/mpfb/generate.py"
+          export MF_OUTPUT="$PWD/android/build/mpfb-candidates"
+          /tmp/blender-4.5.3-linux-x64/blender --background --factory-startup --python-exit-code 1 --python android/tools/mpfb/run.py
+          cp /tmp/mpfb2/LICENSE.ASSETS.md "$MF_OUTPUT/"
+          test -s "$MF_OUTPUT/athletic.glb"
+          test -s "$MF_OUTPUT/defined.glb"
+          sha256sum "$MF_OUTPUT"/*.glb > "$MF_OUTPUT/SHA256SUMS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MuscleFit-MPFB-Candidates
+          path: android/build/mpfb-candidates/
+          if-no-files-found: error
