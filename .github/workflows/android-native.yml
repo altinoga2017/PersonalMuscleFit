@@ -1,0 +1,46 @@
+name: Android Native
+on:
+  push:
+    branches: [android-native]
+    paths:
+      - 'android/**'
+      - 'athlete.js'
+      - 'assets/**'
+      - '.github/workflows/android-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: npm install --prefix android/tools
+      - run: npx playwright install --with-deps chromium
+        working-directory: android/tools
+      - name: Bake animated GLB assets
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 > /tmp/musclefit-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for attempt in {1..20}; do curl -fsS http://127.0.0.1:8000/android/tools/export.html >/dev/null && break; sleep 1; done
+          node android/tools/export.mjs
+      - run: gradle -p android :app:assembleDebug :app:lintDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PersonalMuscleFit-Android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
