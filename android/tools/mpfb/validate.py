@@ -27,5 +27,14 @@ def validate(path):
             assert all(abs(sum(x*x for x in row)-1)<.001 for row in normals)
             assert all(all(math.isfinite(x) and x>=0 for x in row) and abs(sum(row)-1)<.001 for row in weights)
             assert all(all(0<=x<len(skin['joints']) for x in row) for row in joints)
+    if path.name.startswith('mpfb-'):
+        assert j.get('skins'), 'Missing skin'
+        assert j.get('animations'), 'Missing animation'
+        assert all(a.get('channels') and a.get('samplers') for a in j['animations'])
+        for animation in j['animations']:
+            for sampler in animation['samplers']:
+                times=[row[0] for row in read(sampler['input'])]
+                assert len(times)>1 and all(a<b for a,b in zip(times,times[1:])), 'Invalid key times'
+                assert all(math.isfinite(x) for row in read(sampler['output']) for x in row), 'Nonfinite animation'
     print(path.name, 'PASS')
 for path in sorted(Path(sys.argv[1]).glob('*.glb')): validate(path)

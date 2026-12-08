@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import io.github.sceneview.math.Position
 import io.github.sceneview.Scene
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoader
@@ -36,15 +37,17 @@ class MainActivity : ComponentActivity() {
                 var playing by rememberSaveable { mutableStateOf(true) }
                 var menu by remember { mutableStateOf(false) }
                 var pilot by rememberSaveable { mutableStateOf(false) }
+                var motion by rememberSaveable { mutableStateOf("mpfb-pilot") }
+                val motions = listOf("mpfb-pilot" to "Curl", "mpfb-alternating" to "Alternating", "mpfb-lateral" to "Lateral", "mpfb-front" to "Front")
                 val pilotAvailable = "mpfb-pilot.glb" in available
-                val filename = if (pilot && pilotAvailable) "mpfb-pilot.glb" else slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
+                val filename = if (pilot && pilotAvailable) "$motion.glb" else slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("MuscleFit Native", style = MaterialTheme.typography.headlineMedium)
-                        Text("Alpha 07 • offline")
+                        Text("Alpha 08 • offline")
                         if (pilotAvailable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !pilot, onClick = { pilot = false; reset++ }, label = { Text("Exercises") })
-                            FilterChip(selected = pilot, onClick = { pilot = true; reset++ }, label = { Text("MPFB pilot") })
+                            FilterChip(selected = pilot, onClick = { pilot = true; reset++ }, label = { Text("3D Studio") })
                         }
                         if (!pilot) {
                         Box {
@@ -62,8 +65,13 @@ class MainActivity : ComponentActivity() {
                         Text(selected, style = MaterialTheme.typography.titleLarge)
                         Text("Red: primary muscles • Orange: secondary muscles")
                         } else {
-                            Text("MPFB Athletic • elbow motion preview")
-                            Text("Experimental rig test — no validated muscle map", style = MaterialTheme.typography.bodySmall)
+                            Text("MPFB Defined • motion studio", style = MaterialTheme.typography.titleLarge)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                motions.filter { (id, _) -> "$id.glb" in available }.forEach { (id, label) ->
+                                    FilterChip(selected = motion == id, onClick = { motion = id; reset++ }, label = { Text(label) })
+                                }
+                            }
+                            Text("Experimental motion studies • anatomy not validated", style = MaterialTheme.typography.bodySmall)
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (filename in available) {
@@ -73,7 +81,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { playing = !playing }) { Text(if (playing) "Stop" else "Play") }
+                            OutlinedButton(onClick = { playing = !playing }) { Text(if (playing) "Stop / restart" else "Play") }
                             OutlinedButton(onClick = { reset++ }) { Text("Reset view") }
                         }
                         if (!pilot) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -103,7 +111,7 @@ private fun NativeViewer(path: String, playing: Boolean, modifier: Modifier, pil
         engine = engine,
         modelLoader = loader,
         childNodes = rememberNodes {
-            add(ModelNode(modelInstance = loader.createModelInstance(path), scaleToUnits = if (pilot) 0.68f else null, autoAnimate = playing))
+            add(ModelNode(modelInstance = loader.createModelInstance(path), scaleToUnits = if (pilot) 1.0f else null, centerOrigin = if (pilot) Position(0f, 0f, 0f) else null, autoAnimate = playing))
         }
     )
 }

@@ -11,8 +11,8 @@ android {
         applicationIdSuffix = ".visualpreview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0-alpha07"
+        versionCode = 8
+        versionName = "1.0-alpha08"
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

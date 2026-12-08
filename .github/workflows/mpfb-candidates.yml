@@ -78,7 +78,7 @@ jobs:
           trap 'kill "$server" || true' EXIT
           for attempt in {1..20}; do curl -fsS http://127.0.0.1:8000/android/tools/export.html >/dev/null && break; sleep 1; done
           node android/tools/export.mjs
-          cp /tmp/mpfb-assets/mpfb-pilot.glb android/app/src/main/assets/models/
+          cp /tmp/mpfb-assets/mpfb-*.glb android/app/src/main/assets/models/
           cp /tmp/mpfb-assets/LICENSE.ASSETS.md android/app/src/main/assets/
       - name: Build Android with bounded rate-limit retry
         shell: bash
@@ -103,6 +103,6 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: PersonalMuscleFit-MPFB-Pilot-debug
+          name: PersonalMuscleFit-Alpha08-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

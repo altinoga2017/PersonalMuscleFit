@@ -3,7 +3,7 @@ import bpy, math, os, json
 from pathlib import Path
 from mathutils import Vector, Quaternion
 out=Path(os.environ['MF_OUTPUT'])
-bpy.ops.wm.open_mainfile(filepath=str(out/'athletic.blend'))
+bpy.ops.wm.open_mainfile(filepath=str(out/'defined.blend'))
 body=next(o for o in bpy.context.scene.objects if o.type=='MESH' and any(m.type=='ARMATURE' for m in o.modifiers))
 rig=next(m.object for m in body.modifiers if m.type=='ARMATURE')
 # Local smoothing of skin weights around four joint families; retain top four.
@@ -18,7 +18,7 @@ for iteration in range(3):
     updated=[]
     for v in body.data.vertices:
         i=v.index; d=min((v.co-c).length for c in centers)
-        blend=.38*max(0,1-d/.11)
+        blend=.24*max(0,1-d/.09)
         w={k:x*(1-blend) for k,x in weights[i].items()}
         if adj[i]:
             for j in adj[i]:
@@ -38,32 +38,54 @@ def material(name,color):
     p.inputs['Base Color'].default_value=(*color,1); p.inputs['Roughness'].default_value=.78
     return m
 body.data.materials.clear()
-for name,col in [('Neutral',(.26,.30,.34)),('Sportswear surface',(.025,.045,.06)),('Upper arm preview',(.52,.035,.028))]:
+for name,col in [('Neutral',(.38,.40,.42)),('Sportswear surface',(.035,.055,.075)),('Upper arm preview',(.52,.035,.028))]:
     body.data.materials.append(material(name,col))
 zs=[(body.matrix_world @ v.co).z for v in body.data.vertices]
 lo,hi=min(zs),max(zs)
 for p in body.data.polygons:
     xyz=body.matrix_world @ p.center
     h=(xyz.z-lo)/(hi-lo)
-    p.material_index=1 if .32<h<.60 else 0
+    # Restrict shorts to pelvis and upper legs; height alone also colors hands.
+    pelvis_leg = 0.0
+    for vi in p.vertices:
+        pelvis_leg += sum(w for idx,w in weights[vi].items()
+            if any(token in groups[idx].name.lower() for token in ('pelvis','hip','upperleg','lowerleg','spine01')))
+    pelvis_leg /= len(p.vertices)
+    p.material_index=1 if .34<h<.57 and pelvis_leg>.45 else 0
     p.use_smooth=True
 # Intentionally omit anatomical highlight until masks are validated.
-scene=bpy.context.scene; scene.render.fps=30; scene.frame_start=1; scene.frame_end=61
-for pb in rig.pose.bones:
-    pb.rotation_mode='QUATERNION'; pb.rotation_quaternion=Quaternion()
-for side in ['L','R']:
-    pb=rig.pose.bones['lowerarm01.'+side]
-    # Derive flexion axis from forearm rest direction and upward/front target.
-    rest=pb.bone.tail_local-pb.bone.head_local
-    target=Vector((0,-.55,1))
-    axis=rest.normalized().cross(target.normalized()).normalized()
-    local=pb.bone.matrix_local.to_3x3().inverted() @ axis
-    for frame in [1,16,31,46,61]:
-        amount=math.radians(65)*(.5-.5*math.cos(2*math.pi*(frame-1)/60))
-        pb.rotation_quaternion=Quaternion(local.normalized(),amount)
-        pb.keyframe_insert(data_path='rotation_quaternion',frame=frame,group=pb.name)
-scene.frame_set(1)
-bpy.ops.object.select_all(action='DESELECT'); body.select_set(True); rig.select_set(True)
-bpy.context.view_layer.objects.active=body
-bpy.ops.export_scene.gltf(filepath=str(out/'mpfb-pilot.glb'),export_format='GLB',use_selection=True,export_animations=True,export_skins=True)
+# Four independent motion studies. These remain previews, not validated exercise instruction.
+scene=bpy.context.scene
+scene.render.fps=30; scene.frame_start=1; scene.frame_end=91
+def rotate_toward(pb, target, amount):
+    rest=(pb.bone.tail_local-pb.bone.head_local).normalized()
+    axis=rest.cross(Vector(target).normalized())
+    if axis.length<1e-6: return Quaternion()
+    local=pb.bone.matrix_local.to_3x3().inverted() @ axis.normalized()
+    return Quaternion(local.normalized(),amount)
+def export_motion(name, joints):
+    rig.animation_data_clear()
+    for pb in rig.pose.bones:
+        pb.rotation_mode='QUATERNION'; pb.rotation_quaternion=Quaternion()
+    for frame in range(1,92):
+        t=(frame-1)/90
+        # cosine easing, identical initial/final pose and zero endpoint velocity
+        phase=.5-.5*math.cos(2*math.pi*t)
+        for bone,target,base,excursion in joints:
+            pb=rig.pose.bones[bone]
+            pb.rotation_quaternion=rotate_toward(pb,target,math.radians(base+excursion*phase))
+            pb.keyframe_insert(data_path='rotation_quaternion',frame=frame,group=bone)
+    scene.frame_set(1)
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action='DESELECT'); body.select_set(True); rig.select_set(True)
+    bpy.context.view_layer.objects.active=body
+    bpy.ops.export_scene.gltf(filepath=str(out/(name+'.glb')),export_format='GLB',use_selection=True,export_animations=True,export_skins=True)
+sides=['L','R']
+# Bring upper arms toward the torso before elbow flexion.
+neutral=[('upperarm01.'+s,(0,0,-1),20,0) for s in sides]
+export_motion('mpfb-pilot',neutral+[('lowerarm01.'+s,(0,-.55,1),5,85) for s in sides])
+export_motion('mpfb-alternating',neutral+[('lowerarm01.L',(0,-.55,1),5,85),('lowerarm01.R',(0,-.55,1),90,-85)])
+export_motion('mpfb-lateral',[('upperarm01.'+s,((1 if s=='L' else -1),0,0),-20,65) for s in sides])
+# Front raise uses a single shoulder rotation per arm.
+export_motion('mpfb-front',[('upperarm01.'+s,(0,-1,0),0,70) for s in sides])
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'mpfb-pilot.blend'))

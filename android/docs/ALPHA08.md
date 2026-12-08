@@ -1,0 +1,3 @@
+# Alpha 08 review
+Defined MPFB candidate; skin weight smoothing; shorts restricted by deform groups; centered larger native preview; four 3-second motion studies; legacy 14-exercise library retained. CI validates skin and animation data and bundles previews. No validated anatomical segmentation, real garment mesh, full retargeting, or on-device visual acceptance yet. Stop/play restarts rather than preserving playback position.
+Review front and side framing, hands/shorts, shoulders/elbows, loop continuity and legacy exercise regression. Do not promote preview to instructional mode until visually approved.
