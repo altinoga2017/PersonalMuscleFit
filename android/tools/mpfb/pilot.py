@@ -31,29 +31,51 @@ for v in body.data.vertices:
     for g in list(v.groups):
         if g.group in groups: groups[g.group].remove([v.index])
     for k,w in weights[v.index].items(): groups[k].add([v.index],w,'REPLACE')
-# Material-only sportswear preview. Actual garment mesh is a separate task.
-def material(name,color):
+# Continuous clothing and regional muscle tint using vertex colors.
+# Regional tint is an approximation, not anatomical segmentation.
+def material(name):
     m=bpy.data.materials.new(name); m.use_nodes=True
     p=m.node_tree.nodes.get('Principled BSDF')
-    p.inputs['Base Color'].default_value=(*color,1); p.inputs['Roughness'].default_value=.78
+    p.inputs['Roughness'].default_value=.65
+    attr=m.node_tree.nodes.new('ShaderNodeVertexColor')
+    attr.layer_name='StudioColor'
+    m.node_tree.links.new(attr.outputs['Color'],p.inputs['Base Color'])
     return m
 body.data.materials.clear()
-for name,col in [('Neutral',(.38,.40,.42)),('Sportswear surface',(.035,.055,.075)),('Upper arm preview',(.52,.035,.028))]:
-    body.data.materials.append(material(name,col))
+body.data.materials.append(material('Studio surface'))
 zs=[(body.matrix_world @ v.co).z for v in body.data.vertices]
 lo,hi=min(zs),max(zs)
+height=hi-lo
+# Use spatial torso envelope and normalized height rather than pelvis bone names,
+# which leave the central groin uncolored. Exclude hands by lateral position.
+xs=[(body.matrix_world @ v.co).x for v in body.data.vertices]
+mid=(min(xs)+max(xs))*.5
+def smooth(a,b,x):
+    t=max(0,min(1,(x-a)/(b-a)))
+    return t*t*(3-2*t)
+skin=(.38,.40,.43)
+cloth=(.028,.047,.068)
+colors=body.data.color_attributes.new(name='StudioColor',type='FLOAT_COLOR',domain='POINT')
+body.data.color_attributes.active_color=colors
+body.data.color_attributes.render_color_index=0
+def paint(region=None):
+    for v in body.data.vertices:
+        p=body.matrix_world @ v.co
+        h=(p.z-lo)/height
+        x=abs(p.x-mid)/height
+        # Continuous waistband and leg hems. The central pelvis is included.
+        c=smooth(.345,.36,h)*(1-smooth(.585,.595,h))*(1-smooth(.15,.19,x))
+        arm=sum(w for i,w in weights[v.index].items() if 'upperarm' in groups[i].name.lower())
+        fore=sum(w for i,w in weights[v.index].items() if 'lowerarm' in groups[i].name.lower())
+        leg=sum(w for i,w in weights[v.index].items() if 'upperleg' in groups[i].name.lower())
+        mask={'curl':arm,'shoulder':arm*smooth(.73,.84,h),'squat':leg}.get(region,0)
+        tint=min(.85,mask*.85)*(1-c)
+        rgb=[(skin[k]*(1-c)+cloth[k]*c)*(1-tint)+(.65,.045,.025)[k]*tint for k in range(3)]
+        colors.data[v.index].color=(*rgb,1)
+    body.data.update()
+paint()
 for p in body.data.polygons:
-    xyz=body.matrix_world @ p.center
-    h=(xyz.z-lo)/(hi-lo)
-    # Restrict shorts to pelvis and upper legs; height alone also colors hands.
-    pelvis_leg = 0.0
-    for vi in p.vertices:
-        pelvis_leg += sum(w for idx,w in weights[vi].items()
-            if any(token in groups[idx].name.lower() for token in ('pelvis','hip','upperleg','lowerleg','spine01')))
-    pelvis_leg /= len(p.vertices)
-    p.material_index=1 if .36<h<.585 and pelvis_leg>.45 else 0
-    p.use_smooth=True
-# Intentionally omit anatomical highlight until masks are validated.
+    p.material_index=0; p.use_smooth=True
 # Four independent motion studies. These remain previews, not validated exercise instruction.
 scene=bpy.context.scene
 scene.render.fps=30; scene.frame_start=1; scene.frame_end=91
@@ -63,7 +85,8 @@ def rotate_toward(pb, target, amount):
     if axis.length<1e-6: return Quaternion()
     local=pb.bone.matrix_local.to_3x3().inverted() @ axis.normalized()
     return Quaternion(local.normalized(),amount)
-def export_motion(name, joints, duration=90):
+def export_motion(name, joints, duration=90, region=None, review=False):
+    paint(region)
     scene.frame_end=duration+1
     rig.animation_data_clear()
     for pb in rig.pose.bones:
@@ -99,7 +122,7 @@ def export_motion(name, joints, duration=90):
     saved=[(o,o.parent,o.matrix_world.copy(),o.matrix_parent_inverse.copy(),o.matrix_basis.copy()) for o in roots]
     for o,_,world,_,_ in saved:
         o.parent=wrapper; o.matrix_world=world
-    scale=.68/diameter
+    scale=.78/diameter
     wrapper.matrix_world=Matrix.Translation(-center*scale) @ Matrix.Scale(scale,4)
     scene.frame_set(1)
     bpy.context.view_layer.update()
@@ -107,6 +130,31 @@ def export_motion(name, joints, duration=90):
     bpy.context.view_layer.objects.active=body
     bpy.ops.export_scene.gltf(filepath=str(out/(name+'.glb')),export_format='GLB',use_selection=True,export_animations=True,export_skins=True)
     (out/(name+'-bounds.json')).write_text(json.dumps({'min':list((low-center)*scale),'max':list((high-center)*scale),'diameter':diameter*scale,'frames':duration+1},indent=2))
+    if review:
+        # Render actual posed geometry from two directions with fixed framing.
+        scene.render.engine='BLENDER_WORKBENCH'
+        scene.render.resolution_x=600; scene.render.resolution_y=800
+        scene.render.resolution_percentage=100
+        scene.display.shading.light='STUDIO'
+        scene.display.shading.color_type='VERTEX'
+        scene.display.shading.show_shadows=True
+        scene.display.shading.show_cavity=True
+        scene.display.shading.cavity_type='BOTH'
+        scene.display.shading.background_type='WORLD'
+        scene.world.color=(.12,.12,.12)
+        camdata=bpy.data.cameras.new('ReviewCamera')
+        cam=bpy.data.objects.new('ReviewCamera',camdata)
+        scene.collection.objects.link(cam); scene.camera=cam
+        camdata.type='ORTHO'; camdata.ortho_scale=1.05
+        for frame,label in [(1,'start'),(duration//2+1,'peak')]:
+            scene.frame_set(frame)
+            for az,angle in [('front',0),('threequarter',math.pi/4)]:
+                cam.location=(math.sin(angle)*2,-math.cos(angle)*2,.12)
+                cam.rotation_euler=(-cam.location).to_track_quat('-Z','Y').to_euler()
+                scene.render.filepath=str(out/(name+'-'+label+'-'+az+'.png'))
+                bpy.ops.render.render(write_still=True)
+        bpy.data.objects.remove(cam,do_unlink=True)
+        bpy.data.cameras.remove(camdata)
     wrapper.matrix_world=Matrix.Identity(4)
     for o,parent,world,inverse,basis in saved:
         o.parent=parent; o.matrix_parent_inverse=inverse; o.matrix_basis=basis
@@ -114,8 +162,9 @@ def export_motion(name, joints, duration=90):
     bpy.context.view_layer.update()
 sides=['L','R']
 # Bring upper arms toward the torso before elbow flexion.
-neutral=[('upperarm01.'+s,(0,0,-1),20,0) for s in sides]
-export_motion('mpfb-pilot',neutral+[('lowerarm01.'+s,(0,-.55,1),5,85) for s in sides])
+neutral=[('upperarm01.'+s,(0,0,-1),35,0) for s in sides]
+export_motion('mpfb-pilot',neutral+[('lowerarm01.'+s,(0,-.55,1),5,85) for s in sides],review=True)
+export_motion('mpfb-curl-muscles',neutral+[('lowerarm01.'+s,(0,-.55,1),5,85) for s in sides],region='curl',review=True)
 export_motion('mpfb-alternating',neutral+[('lowerarm01.L',(0,-.55,1),5,85),('lowerarm01.R',(0,-.55,1),90,-85)])
 export_motion('mpfb-lateral',[('upperarm01.'+s,(0,0,-1),35,-35) for s in sides])
 # Front raise uses a single shoulder rotation per arm.

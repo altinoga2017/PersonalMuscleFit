@@ -40,6 +40,11 @@ jobs:
           sha256sum "$MF_OUTPUT"/*.glb > "$MF_OUTPUT/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         with:
+          name: Alpha10-Visual-Review
+          path: android/build/mpfb-candidates/*.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
           name: MuscleFit-MPFB-Candidates
           path: android/build/mpfb-candidates/
           if-no-files-found: error
@@ -103,6 +108,6 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: PersonalMuscleFit-Alpha09-debug
+          name: PersonalMuscleFit-Alpha10-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

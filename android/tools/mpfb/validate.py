@@ -29,8 +29,9 @@ def validate(path):
             assert all(all(0<=x<len(skin['joints']) for x in row) for row in joints)
     if path.name.startswith('mpfb-'):
         bounds=json.loads(path.with_name(path.stem+'-bounds.json').read_text())
-        assert abs(bounds['diameter']-.68)<1e-5
-        assert all(abs(a+b)<1e-5 and -0.341<=a<=b<=.341 for a,b in zip(bounds['min'],bounds['max'])), 'Framing envelope invalid'
+        assert abs(bounds['diameter']-.78)<1e-5
+        assert all(abs(a+b)<1e-5 and -0.391<=a<=b<=.391 for a,b in zip(bounds['min'],bounds['max'])), 'Framing envelope invalid'
+        assert any('COLOR_0' in p['attributes'] for m in j['meshes'] for p in m['primitives']), 'Missing studio vertex colors'
         assert j.get('skins'), 'Missing skin'
         assert j.get('animations'), 'Missing animation'
         assert all(a.get('channels') and a.get('samplers') for a in j['animations'])

@@ -38,13 +38,14 @@ class MainActivity : ComponentActivity() {
                 var pilot by rememberSaveable { mutableStateOf(false) }
                 var motion by rememberSaveable { mutableStateOf("mpfb-pilot") }
                 var slow by rememberSaveable { mutableStateOf(false) }
+                var region by rememberSaveable { mutableStateOf(false) }
                 val motions = listOf("mpfb-pilot" to "Curl", "mpfb-alternating" to "Alternating", "mpfb-lateral" to "Lateral", "mpfb-front" to "Front", "mpfb-press" to "Press", "mpfb-squat" to "Squat")
                 val pilotAvailable = "mpfb-pilot.glb" in available
-                val filename = if (pilot && pilotAvailable) (if (motion == "mpfb-pilot" && slow && "mpfb-curl-slow.glb" in available) "mpfb-curl-slow.glb" else "$motion.glb") else slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
+                val filename = if (pilot && pilotAvailable) (if (motion == "mpfb-pilot" && region && "mpfb-curl-muscles.glb" in available) "mpfb-curl-muscles.glb" else if (motion == "mpfb-pilot" && slow && "mpfb-curl-slow.glb" in available) "mpfb-curl-slow.glb" else "$motion.glb") else slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("MuscleFit Native", style = MaterialTheme.typography.headlineSmall)
-                        Text("Alpha 09 • offline")
+                        Text("Alpha 10 • offline")
                         if (pilotAvailable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !pilot, onClick = { pilot = false; reset++ }, label = { Text("Exercises") })
                             FilterChip(selected = pilot, onClick = { pilot = true; reset++ }, label = { Text("3D Studio") })
@@ -73,11 +74,12 @@ class MainActivity : ComponentActivity() {
                             }
                             if (motion == "mpfb-pilot" && "mpfb-curl-slow.glb" in available) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(selected = !slow, onClick = { slow = false }, label = { Text("1×") })
-                                    FilterChip(selected = slow, onClick = { slow = true }, label = { Text("0.5×") })
+                                    FilterChip(selected = !slow && !region, onClick = { slow = false; region = false }, label = { Text("1×") })
+                                    FilterChip(selected = slow, onClick = { slow = true; region = false }, label = { Text("0.5×") })
+                                    if ("mpfb-curl-muscles.glb" in available) FilterChip(selected = region, onClick = { region = !region; slow = false }, label = { Text("Arm focus") })
                                 }
                             }
-                            Text("Motion studies • anatomy not validated", style = MaterialTheme.typography.bodySmall)
+                            Text("Motion studies • arm tint is approximate", style = MaterialTheme.typography.bodySmall)
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (filename in available) {

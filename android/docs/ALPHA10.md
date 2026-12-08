@@ -1,0 +1,2 @@
+# Alpha 10
+Continuous vertex-color sportswear surface covers central pelvis; smooth borders rather than polygon material steps. Full-motion framing envelope grows from .68 to .78. Curl upper-arm regional tint is explicitly approximate, not a muscle segmentation. Blender Workbench renders actual start and peak geometry in front/three-quarter views as a separate CI artifact. All prior exercises retained. No independent garment mesh, validated anatomy, or device visual acceptance yet.
