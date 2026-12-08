@@ -35,11 +35,18 @@ class MainActivity : ComponentActivity() {
                 var reset by remember { mutableIntStateOf(0) }
                 var playing by rememberSaveable { mutableStateOf(true) }
                 var menu by remember { mutableStateOf(false) }
-                val filename = slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
+                var pilot by rememberSaveable { mutableStateOf(false) }
+                val pilotAvailable = "mpfb-pilot.glb" in available
+                val filename = if (pilot && pilotAvailable) "mpfb-pilot.glb" else slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("MuscleFit Native", style = MaterialTheme.typography.headlineMedium)
-                        Text("3D exercise laboratory • offline")
+                        Text("Alpha 07 • offline")
+                        if (pilotAvailable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !pilot, onClick = { pilot = false; reset++ }, label = { Text("Exercises") })
+                            FilterChip(selected = pilot, onClick = { pilot = true; reset++ }, label = { Text("MPFB pilot") })
+                        }
+                        if (!pilot) {
                         Box {
                             OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose exercise: $selected  ▾") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -54,9 +61,13 @@ class MainActivity : ComponentActivity() {
                         }
                         Text(selected, style = MaterialTheme.typography.titleLarge)
                         Text("Red: primary muscles • Orange: secondary muscles")
+                        } else {
+                            Text("MPFB Athletic • elbow motion preview")
+                            Text("Experimental rig test — no validated muscle map", style = MaterialTheme.typography.bodySmall)
+                        }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (filename in available) {
-                                key(filename, reset, playing) { NativeViewer("models/" + filename, playing, Modifier.fillMaxSize()) }
+                                key(filename, reset, playing) { NativeViewer("models/" + filename, playing, Modifier.fillMaxSize(), pilot && pilotAvailable) }
                             } else {
                                 Text("Model not bundled. Run the asset exporter before building.")
                             }
@@ -65,7 +76,7 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(onClick = { playing = !playing }) { Text(if (playing) "Stop" else "Play") }
                             OutlinedButton(onClick = { reset++ }) { Text("Reset view") }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!pilot) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { reps = (reps - 1).coerceAtLeast(1) }) { Text("−") }
                             Text("$reps reps", modifier = Modifier.padding(top = 12.dp))
                             OutlinedButton(onClick = { reps = (reps + 1).coerceAtMost(100) }) { Text("+") }
@@ -75,7 +86,7 @@ class MainActivity : ComponentActivity() {
                                 prefs.edit().putInt("sets", total).putString("history", prefs.getString("history", "").orEmpty() + entry + "\n").apply()
                             }) { Text("Log set") }
                         }
-                        Text("Saved sets: $total")
+                        Text("Saved sets: $total") }
                     }
                 }
             }
@@ -84,7 +95,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NativeViewer(path: String, playing: Boolean, modifier: Modifier) {
+private fun NativeViewer(path: String, playing: Boolean, modifier: Modifier, pilot: Boolean) {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
     Scene(
@@ -92,7 +103,7 @@ private fun NativeViewer(path: String, playing: Boolean, modifier: Modifier) {
         engine = engine,
         modelLoader = loader,
         childNodes = rememberNodes {
-            add(ModelNode(modelInstance = loader.createModelInstance(path), autoAnimate = playing))
+            add(ModelNode(modelInstance = loader.createModelInstance(path), scaleToUnits = if (pilot) 0.68f else null, autoAnimate = playing))
         }
     )
 }

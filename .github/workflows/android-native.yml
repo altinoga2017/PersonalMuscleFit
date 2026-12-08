@@ -1,7 +1,7 @@
 name: Android Native
 on:
   push:
-    branches: [android-native, fitness-body-v2]
+    branches: [android-native]
     paths:
       - 'android/**'
       - 'athlete.js'
