@@ -1,0 +1,2 @@
+# Alpha 09
+Fix Alpha 08 clipping by baking a common centered transform from sampled deformed mesh bounds, with conservative 0.68 diameter matching legacy exports. Do not apply ModelNode scale or origin offsets. Adds shoulder press and squat motion studies and half-speed curl. Bounds and animation validation run in CI. Squat is a joint study, not grounded exercise instruction; no validated muscle mapping, clothing mesh, or on-device visual QA. Playback restarts. Review all clips and legacy modes before promotion.

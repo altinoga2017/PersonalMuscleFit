@@ -12,7 +12,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import io.github.sceneview.math.Position
 import io.github.sceneview.Scene
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoader
@@ -38,13 +37,14 @@ class MainActivity : ComponentActivity() {
                 var menu by remember { mutableStateOf(false) }
                 var pilot by rememberSaveable { mutableStateOf(false) }
                 var motion by rememberSaveable { mutableStateOf("mpfb-pilot") }
-                val motions = listOf("mpfb-pilot" to "Curl", "mpfb-alternating" to "Alternating", "mpfb-lateral" to "Lateral", "mpfb-front" to "Front")
+                var slow by rememberSaveable { mutableStateOf(false) }
+                val motions = listOf("mpfb-pilot" to "Curl", "mpfb-alternating" to "Alternating", "mpfb-lateral" to "Lateral", "mpfb-front" to "Front", "mpfb-press" to "Press", "mpfb-squat" to "Squat")
                 val pilotAvailable = "mpfb-pilot.glb" in available
-                val filename = if (pilot && pilotAvailable) "$motion.glb" else slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
+                val filename = if (pilot && pilotAvailable) (if (motion == "mpfb-pilot" && slow && "mpfb-curl-slow.glb" in available) "mpfb-curl-slow.glb" else "$motion.glb") else slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
                 Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("MuscleFit Native", style = MaterialTheme.typography.headlineMedium)
-                        Text("Alpha 08 • offline")
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("MuscleFit Native", style = MaterialTheme.typography.headlineSmall)
+                        Text("Alpha 09 • offline")
                         if (pilotAvailable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !pilot, onClick = { pilot = false; reset++ }, label = { Text("Exercises") })
                             FilterChip(selected = pilot, onClick = { pilot = true; reset++ }, label = { Text("3D Studio") })
@@ -71,17 +71,23 @@ class MainActivity : ComponentActivity() {
                                     FilterChip(selected = motion == id, onClick = { motion = id; reset++ }, label = { Text(label) })
                                 }
                             }
-                            Text("Experimental motion studies • anatomy not validated", style = MaterialTheme.typography.bodySmall)
+                            if (motion == "mpfb-pilot" && "mpfb-curl-slow.glb" in available) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected = !slow, onClick = { slow = false }, label = { Text("1×") })
+                                    FilterChip(selected = slow, onClick = { slow = true }, label = { Text("0.5×") })
+                                }
+                            }
+                            Text("Motion studies • anatomy not validated", style = MaterialTheme.typography.bodySmall)
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             if (filename in available) {
-                                key(filename, reset, playing) { NativeViewer("models/" + filename, playing, Modifier.fillMaxSize(), pilot && pilotAvailable) }
+                                key(filename, reset, playing) { NativeViewer("models/" + filename, playing, Modifier.fillMaxSize()) }
                             } else {
                                 Text("Model not bundled. Run the asset exporter before building.")
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { playing = !playing }) { Text(if (playing) "Stop / restart" else "Play") }
+                            OutlinedButton(onClick = { playing = !playing }) { Text(if (playing) "Stop" else "Play from start") }
                             OutlinedButton(onClick = { reset++ }) { Text("Reset view") }
                         }
                         if (!pilot) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -103,7 +109,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NativeViewer(path: String, playing: Boolean, modifier: Modifier, pilot: Boolean) {
+private fun NativeViewer(path: String, playing: Boolean, modifier: Modifier) {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
     Scene(
@@ -111,7 +117,7 @@ private fun NativeViewer(path: String, playing: Boolean, modifier: Modifier, pil
         engine = engine,
         modelLoader = loader,
         childNodes = rememberNodes {
-            add(ModelNode(modelInstance = loader.createModelInstance(path), scaleToUnits = if (pilot) 1.0f else null, centerOrigin = if (pilot) Position(0f, 0f, 0f) else null, autoAnimate = playing))
+            add(ModelNode(modelInstance = loader.createModelInstance(path), autoAnimate = playing))
         }
     )
 }
