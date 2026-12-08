@@ -90,7 +90,9 @@ window.exportExercise = async (name, anatomy) => {
   const clip = new T.AnimationClip(name,2,tracks);
   const center = bounds.getCenter(new T.Vector3());
   const size = bounds.getSize(new T.Vector3());
-  const factor = 0.95 / Math.max(size.x, size.y, size.z);
+  // Conservative full-motion bounding sphere, including dumbbells.
+  // Reserve extra margin for portrait view and overhead exercises.
+  const factor = 0.68 / size.length();
   const wrapper = new T.Group();
   wrapper.add(root);
   root.position.copy(center).multiplyScalar(-factor);

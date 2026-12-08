@@ -269,8 +269,8 @@ export function createAthlete(data, {fitnessV2 = false} = {}) {
     return mesh;
   }
   const body = surface('body', 0xffffff);
-  const shorts = surface('shorts', 0xffffff, .004);
-  surface('shortsTrim', 0x414c53, .005);
+  const shorts = surface('shorts', 0xffffff, fitnessV2 ? .007 : .004);
+  surface('shortsTrim', 0x414c53, fitnessV2 ? .008 : .005);
   surface('trainerUpper', 0x495653).castShadow = true;
   surface('trainerSole', 0x172123);
   surface('trainerTrim', 0xb4b7a6, .001);
@@ -386,7 +386,7 @@ export function createAthlete(data, {fitnessV2 = false} = {}) {
     const primary = (groups?.primary || []).map(id => masks[id]);
     const secondary = (groups?.secondary || []).map(id => masks[id]);
     const red = new T.Color(0xc63834), amber = new T.Color(0xe18b39);
-    const stone = new T.Color(fitnessV2 ? 0xb7bec3 : 0xaeb3b1);
+    const stone = new T.Color(fitnessV2 ? 0x8f99a3 : 0xaeb3b1);
     const fabric = new T.Color(0x1f3039), panel = new T.Color(0x4e666b);
     for (const mesh of [body, shorts]) {
       const colors = mesh.geometry.attributes.color;
