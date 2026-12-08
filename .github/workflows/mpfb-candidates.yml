@@ -24,14 +24,22 @@ jobs:
           git -C /tmp/mpfb2 checkout --detach "$MF_MPFB_REV"
           curl -fL --retry 3 https://download.blender.org/release/Blender4.5/blender-4.5.3-linux-x64.tar.xz -o /tmp/blender.tar.xz
           tar -xJf /tmp/blender.tar.xz -C /tmp
+      - name: Install headless graphics runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx-mesa0 libgbm1 xvfb xauth
+          ldconfig -p | grep 'libEGL.so.1'
       - name: Generate candidate assets
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
         run: |
           export BLENDER_USER_RESOURCES="$RUNNER_TEMP/musclefit-blender"
           export MF_MPFB_SOURCE=/tmp/mpfb2
           export MF_GENERATOR="$PWD/android/tools/mpfb/generate.py"
           export MF_OUTPUT="$PWD/android/build/mpfb-candidates"
           /tmp/blender-4.5.3-linux-x64/blender --background --factory-startup --python-exit-code 1 --python android/tools/mpfb/run.py
-          /tmp/blender-4.5.3-linux-x64/blender --background --factory-startup --python-exit-code 1 --python android/tools/mpfb/pilot.py
+          xvfb-run -a -s '-screen 0 1280x1024x24' /tmp/blender-4.5.3-linux-x64/blender --background --factory-startup --python-exit-code 1 --python android/tools/mpfb/pilot.py
           test -s "$MF_OUTPUT/mpfb-pilot.glb"
           cp /tmp/mpfb2/LICENSE.ASSETS.md "$MF_OUTPUT/"
           test -s "$MF_OUTPUT/athletic.glb"
