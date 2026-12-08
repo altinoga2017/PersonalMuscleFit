@@ -67,6 +67,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+          cache-read-only: false
       - run: npm install --prefix android/tools
       - run: npx playwright install --with-deps chromium
         working-directory: android/tools
@@ -79,7 +80,27 @@ jobs:
           node android/tools/export.mjs
           cp /tmp/mpfb-assets/mpfb-pilot.glb android/app/src/main/assets/models/
           cp /tmp/mpfb-assets/LICENSE.ASSETS.md android/app/src/main/assets/
-      - run: gradle -p android :app:assembleDebug :app:lintDebug
+      - name: Build Android with bounded rate-limit retry
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if gradle -p android :app:assembleDebug :app:lintDebug --max-workers=2 2>&1 | tee /tmp/gradle-build.log; then
+              exit 0
+            fi
+            if ! grep -Eq '429|Too Many Requests' /tmp/gradle-build.log; then
+              exit 1
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Repository rate limited; retrying with existing Gradle cache"
+            sleep $((attempt * 60))
+          done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: MPFB-Gradle-failure-log
+          path: /tmp/gradle-build.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: PersonalMuscleFit-MPFB-Pilot-debug
