@@ -1,7 +1,9 @@
 """Experimental clothed-surface MPFB elbow-motion preview, not a certified exercise."""
-import bpy, math, os, json
+import bpy, math, os, json, sys
 from pathlib import Path
 from mathutils import Vector, Quaternion, Matrix
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from studio_detail import shape_physique, create_dumbbells, grip_pose, matte
 out=Path(os.environ['MF_OUTPUT'])
 bpy.ops.wm.open_mainfile(filepath=str(out/'defined.blend'))
 body=next(o for o in bpy.context.scene.objects if o.type=='MESH' and any(m.type=='ARMATURE' for m in o.modifiers))
@@ -31,12 +33,14 @@ for v in body.data.vertices:
     for g in list(v.groups):
         if g.group in groups: groups[g.group].remove([v.index])
     for k,w in weights[v.index].items(): groups[k].add([v.index],w,'REPLACE')
+shape_physique(body, rig, weights, groups)
 # Continuous clothing and regional muscle tint using vertex colors.
 # Regional tint is an approximation, not anatomical segmentation.
 def material(name):
     m=bpy.data.materials.new(name); m.use_nodes=True
     p=m.node_tree.nodes.get('Principled BSDF')
-    p.inputs['Roughness'].default_value=.65
+    p.inputs['Roughness'].default_value=.87
+    p.inputs['Specular IOR Level'].default_value=.24
     attr=m.node_tree.nodes.new('ShaderNodeVertexColor')
     attr.layer_name='StudioColor'
     m.node_tree.links.new(attr.outputs['Color'],p.inputs['Base Color'])
@@ -53,8 +57,8 @@ mid=(min(xs)+max(xs))*.5
 def smooth(a,b,x):
     t=max(0,min(1,(x-a)/(b-a)))
     return t*t*(3-2*t)
-skin=(.32,.38,.42)
-cloth=(.015,.038,.058)
+skin=(.46,.255,.173)
+cloth=(.017,.042,.061)
 colors=body.data.color_attributes.new(name='StudioColor',type='FLOAT_COLOR',domain='POINT')
 body.data.color_attributes.active_color=colors
 body.data.color_attributes.render_color_index=0
@@ -73,6 +77,28 @@ def paint(region=None):
         x=abs(p.x-mid)/height
         # Continuous waistband and leg hems. The central pelvis is included.
         c=smooth(.345,.36,h)*(1-smooth(.585,.595,h))*(1-smooth(.15,.19,x))
+        # A shaped hairline and short stubble soften the bare mannequin finish.
+        hairline=.962-.061*smooth(-.055,.12,p.y)+.01*smooth(.048,.087,abs(p.x-mid))
+        hair=smooth(hairline-.005,hairline+.007,h)
+        cheek=math.exp(-((abs(p.x-mid)-.054)/.024)**2-((h-.929)/.02)**2)*smooth(.02,.07,-p.y)
+        beard=.21*smooth(.881,.907,h)*(1-smooth(.921,.936,h))*smooth(.034,.077,-p.y)
+        face=tuple(skin[k]*(1+(.054,-.05,-.05)[k]*cheek) for k in range(3))
+        pigment=max(hair,beard)
+        tone=tuple(face[k]*(1-pigment)+(.032,.022,.017)[k]*pigment for k in range(3))
+        # Paint just the visible eye opening. Iris/sclera are small details,
+        # not floating geometry in front of the eyelid.
+        px=abs(p.x-mid)
+        eye=((px-.029)/.012)**2+((p.z-1.6215)/.0039)**2
+        opening=(1-smooth(.60,1.05,eye))*smooth(.132,.141,-p.y)
+        pupil=1-smooth(.0022,.0048,math.hypot(px-.029,p.z-1.6215))
+        brow=.76*(1-smooth(.40,1.1,((px-.035)/.022)**2+((p.z-1.636)/.0045)**2))*smooth(.13,.141,-p.y)
+        lips=.33*(1-smooth(.30,1.1,(px/.027)**2+((p.z-1.547)/.0065)**2))*smooth(.144,.158,-p.y)
+        tone=tuple((tone[k]*(1-opening)+(.54,.47,.39)[k]*opening*(1-.95*pupil))*(1-brow)
+                   for k in range(3))
+        tone=tuple(tone[k]*(1-lips)+(.32,.085,.069)[k]*lips for k in range(3))
+        waist=smooth(.566,.574,h)*(1-smooth(.582,.587,h))
+        trim=smooth(.098,.112,x)*(1-smooth(.118,.128,x))*.35
+        fabric=tuple(cloth[k]+(.013,.048,.056)[k]*max(waist,trim) for k in range(3))
         mask=0
         if region=='curl':
             side='L' if p.x>mid else 'R'
@@ -82,7 +108,7 @@ def paint(region=None):
             arm=sum(w for i,w in weights[v.index].items() if groups[i].name.startswith('upperarm'))
             mask=smooth(.30,.83,arm)*smooth(.14,.31,t)*(1-smooth(.77,.98,t))*smooth(.003,.035,front)
         tint=.88*mask*(1-c)
-        rgb=[(skin[k]*(1-c)+cloth[k]*c)*(1-tint)+(.83,.09,.045)[k]*tint for k in range(3)]
+        rgb=[(tone[k]*(1-c)+fabric[k]*c)*(1-tint)+(.83,.09,.045)[k]*tint for k in range(3)]
         colors.data[v.index].color=(*rgb,1)
     body.data.update()
 paint()
@@ -92,6 +118,15 @@ for p in body.data.polygons:
 scene=bpy.context.scene
 scene.render.fps=30; scene.frame_start=1; scene.frame_end=91
 sides=('L','R')
+weights_props=create_dumbbells(rig)
+# Floor disc is fixed in rig space: it anchors the figure without animating.
+bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=.43,depth=.022,location=(0,-.055,lo-.013))
+stage=bpy.context.object
+stage.name='StudioGround'
+stage.data.materials.append(matte('Studio floor',(.05,.095,.103),.92))
+# Local use can render one clip quickly; CI exercises the full list.
+only=os.environ.get('MF_REVIEW_CLIP')
+
 
 def point(bone):
     return rig.pose.bones[bone].head.copy()
@@ -119,20 +154,26 @@ def aim(bone, end, direction, palm_out=None):
     inherited=parent.matrix.to_quaternion() @ rel if parent else rel
     pb.rotation_quaternion=inherited.inverted() @ target
 
+def tempo(t):
+    # Smooth lift and a slightly longer controlled lowering.
+    if t<=.44:
+        return .5-.5*math.cos(math.pi*t/.44)
+    return .5+.5*math.cos(math.pi*(t-.44)/.56)
+
 def pose_arms(mode, t):
     targets={}
     for side in sides:
         sign=1 if side=='L' else -1
-        phase=.5-.5*math.cos(2*math.pi*t)
+        phase=tempo(t)
         if mode=='alternating':
             local=max(0,min(1,2*t-(side=='R')))
-            phase=.5-.5*math.cos(2*math.pi*local)
+            phase=tempo(local)
         if mode in ('curl','alternating'):
             angle=math.radians(10+116*phase)
             upper=(sign*.12,-.045,-1)
             lower=(sign*.045,-math.sin(angle),-math.cos(angle))
         elif mode=='press':
-            angle=math.radians(10+74*phase)
+            angle=math.radians(-22+106*phase)
             upper=(sign*math.cos(angle),-.18,math.sin(angle))
             lower=(sign*.06,-.06,1)
         else:
@@ -183,7 +224,12 @@ def pose_squat(t):
         aim('lowerarm01.'+side,'wrist.'+side,(.03 if side=='L' else -.03,-.8,.55))
 
 def export_motion(name, mode, duration=90, region=None, review=False):
+    if only and name!=only: return
     paint(region)
+    weighted=mode!='squat'
+    props=list(weights_props.values()) if weighted else []
+    for o in weights_props.values():
+        o.hide_render=not weighted
     scene.frame_end=duration+1
     rig.animation_data_clear()
     animated=[pb for pb in rig.pose.bones if pb.name.startswith(
@@ -192,6 +238,13 @@ def export_motion(name, mode, duration=90, region=None, review=False):
     root.location=(0,0,0)
     for pb in rig.pose.bones:
         pb.rotation_mode='QUATERNION'; pb.rotation_quaternion=Quaternion()
+    grip_bones=[pb for pb in rig.pose.bones if pb.name.startswith('finger')]
+    if weighted:
+        grip_pose(rig)
+    # Key the grip so later clips and glTF evaluation cannot restore open hands.
+    for pb in grip_bones:
+        for f in (1,duration+1):
+            pb.keyframe_insert(data_path='rotation_quaternion',frame=f,group=pb.name)
     previous={}
     checks=[]
     for frame in range(1,duration+2):
@@ -229,6 +282,11 @@ def export_motion(name, mode, duration=90, region=None, review=False):
             for k in range(3):
                 low[k]=min(low[k],p[k]); high[k]=max(high[k],p[k])
         obj.to_mesh_clear()
+        for o in [stage, *props]:
+            for corner in o.bound_box:
+                p=o.matrix_world @ Vector(corner)
+                for k in range(3):
+                    low[k]=min(low[k],p[k]); high[k]=max(high[k],p[k])
     center=(low+high)*.5
     diameter=(high-low).length
     assert diameter>0 and math.isfinite(diameter)
@@ -236,7 +294,7 @@ def export_motion(name, mode, duration=90, region=None, review=False):
     # Apply a common parent transform to body and rig without changing bind matrices.
     wrapper=bpy.data.objects.new('MuscleFitNormalizedRoot',None)
     scene.collection.objects.link(wrapper)
-    roots=[o for o in (body,rig) if o.parent not in (body,rig)]
+    roots=[o for o in (body,rig,stage) if o.parent not in (body,rig)]
     saved=[(o,o.parent,o.matrix_world.copy(),o.matrix_parent_inverse.copy(),o.matrix_basis.copy()) for o in roots]
     for o,_,world,_,_ in saved:
         o.parent=wrapper; o.matrix_world=world
@@ -244,7 +302,9 @@ def export_motion(name, mode, duration=90, region=None, review=False):
     wrapper.matrix_world=Matrix.Translation(-center*scale) @ Matrix.Scale(scale,4)
     scene.frame_set(1)
     bpy.context.view_layer.update()
-    bpy.ops.object.select_all(action='DESELECT'); body.select_set(True); rig.select_set(True); wrapper.select_set(True)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in [body,rig,wrapper,stage,*props]:
+        o.select_set(True)
     bpy.context.view_layer.objects.active=body
     bpy.ops.export_scene.gltf(filepath=str(out/(name+'.glb')),export_format='GLB',use_selection=True,export_animations=True,export_skins=True)
     (out/(name+'-bounds.json')).write_text(json.dumps({'min':list((low-center)*scale),'max':list((high-center)*scale),'diameter':diameter*scale,'frames':duration+1},indent=2))
@@ -255,16 +315,25 @@ def export_motion(name, mode, duration=90, region=None, review=False):
         scene.render.resolution_percentage=100
         scene.display.shading.light='STUDIO'
         scene.display.shading.color_type='VERTEX'
-        scene.display.shading.show_shadows=True
+        # Workbench reads vertex color on the athlete; props have their own
+        # vertex colors to match their PBR materials in the exported file.
+        for o in [stage,*props]:
+            if not o.data.color_attributes:
+                layer=o.data.color_attributes.new(name='ReviewColor',type='FLOAT_COLOR',domain='POINT')
+                rgba=o.data.materials[0].diffuse_color
+                for value in layer.data: value.color=rgba
+                o.data.color_attributes.active_color=layer
+        scene.display.shading.show_shadows=False
         scene.display.shading.show_cavity=True
         scene.display.shading.cavity_type='BOTH'
         scene.display.shading.background_type='WORLD'
-        scene.world.color=(.12,.12,.12)
+        scene.world.color=(.081,.095,.103)
         camdata=bpy.data.cameras.new('ReviewCamera')
         cam=bpy.data.objects.new('ReviewCamera',camdata)
         scene.collection.objects.link(cam); scene.camera=cam
         camdata.type='ORTHO'; camdata.ortho_scale=.91
-        for frame,label in [(1,'start'),(duration//2+1,'peak')]:
+        peak=round(duration*(.50 if mode=='squat' else .44))+1
+        for frame,label in [(1,'start'),(peak,'peak')]:
             scene.frame_set(frame)
             for az,angle in [('front',0),('threequarter',math.pi/4)]:
                 cam.location=(math.sin(angle)*2,-math.cos(angle)*2,.12)

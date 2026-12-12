@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
                 var reset by remember { mutableIntStateOf(0) }
                 var playing by rememberSaveable { mutableStateOf(true) }
                 var menu by remember { mutableStateOf(false) }
-                var pilot by rememberSaveable { mutableStateOf(false) }
+                var pilot by rememberSaveable { mutableStateOf("mpfb-pilot.glb" in available) }
                 var motion by rememberSaveable { mutableStateOf("mpfb-pilot") }
                 var slow by rememberSaveable { mutableStateOf(false) }
                 var region by rememberSaveable { mutableStateOf(false) }
@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
                             Text("MuscleFit", style = MaterialTheme.typography.headlineSmall)
-                            Text("STUDIO PREVIEW", color = MaterialTheme.colorScheme.primary,
+                            Text("ATHLETE PREVIEW", color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.labelSmall)
                         }
                         if (pilotAvailable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -81,7 +81,14 @@ class MainActivity : ComponentActivity() {
                         Text(selected, style = MaterialTheme.typography.titleLarge)
                         if (anatomy) Text("Red: primary • Orange: secondary", style = MaterialTheme.typography.bodySmall)
                         } else {
-                            Text(motions.firstOrNull { it.first == motion }?.second ?: "Motion study",
+                            Text(when (motion) {
+                                "mpfb-pilot" -> "Dumbbell Curl"
+                                "mpfb-alternating" -> "Alternating Dumbbell Curl"
+                                "mpfb-lateral" -> "Dumbbell Lateral Raise"
+                                "mpfb-front" -> "Dumbbell Front Raise"
+                                "mpfb-press" -> "Dumbbell Shoulder Press"
+                                else -> "Bodyweight Squat"
+                            },
                                 style = MaterialTheme.typography.titleLarge)
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 motions.filter { (id, _) -> "$id.glb" in available }.forEach { (id, label) ->
@@ -99,8 +106,12 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            Text(if (motion == "mpfb-pilot" && region) "Color shows the approximate biceps region"
-                                else "Offline motion study", style = MaterialTheme.typography.bodySmall)
+                            Text(when {
+                                motion == "mpfb-pilot" && region -> "Biceps • approximate muscle region"
+                                motion == "mpfb-pilot" || motion == "mpfb-alternating" -> "Biceps • Dumbbells"
+                                motion == "mpfb-squat" -> "Quads and glutes • No equipment"
+                                else -> "Shoulders • Dumbbells"
+                            }, style = MaterialTheme.typography.bodySmall)
                         }
                         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
                             if (filename in available) {

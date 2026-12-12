@@ -56,7 +56,7 @@ jobs:
           sha256sum "$MF_OUTPUT"/*.glb > "$MF_OUTPUT/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         with:
-          name: Alpha11-Visual-Review
+          name: Alpha12-Visual-Review
           path: android/build/mpfb-candidates/*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -120,7 +120,7 @@ jobs:
         run: |
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           bt="$ANDROID_HOME/build-tools/35.0.0"
-          test "$("$bt/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = com.personal.musclefit.studiopreview
+          test "$("$bt/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = com.personal.musclefit.athletepreview
           "$bt/apksigner" verify "$apk"
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -130,6 +130,6 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: PersonalMuscleFit-Alpha11-debug
+          name: PersonalMuscleFit-Alpha12-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

@@ -34,6 +34,19 @@ def validate(path):
         assert any('COLOR_0' in p['attributes'] for m in j['meshes'] for p in m['primitives']), 'Missing studio vertex colors'
         assert j.get('skins'), 'Missing skin'
         assert j.get('animations'), 'Missing animation'
+        nodes={n.get('name'): (i,n) for i,n in enumerate(j['nodes'])}
+        parent={child:i for i,n in enumerate(j['nodes']) for child in n.get('children',[])}
+        assert 'StudioGround' in nodes, 'Missing studio floor'
+        if path.stem=='mpfb-squat':
+            assert not any((name or '').startswith('StudioDumbbell_') for name in nodes), 'Unexpected squat equipment'
+        else:
+            for side in ('L','R'):
+                for part in ('Handle','HeadA','HeadB','CapA','CapB'):
+                    prop,n=nodes['StudioDumbbell_'+side+'_'+part]
+                    assert parent.get(prop)==nodes['wrist.'+side][0], 'Dumbbell not attached to wrist'
+                    assert 'mesh' in n and all(math.isfinite(c) for c in n.get('translation',[])), 'Invalid prop mesh'
+                assert math.sqrt(sum(c*c for c in nodes['StudioDumbbell_'+side+'_Handle'][1]['translation']))<.14, 'Grip offset too large'
+
         assert all(a.get('channels') and a.get('samplers') for a in j['animations'])
         for animation in j['animations']:
             for channel in animation['channels']:
