@@ -45,10 +45,18 @@ jobs:
           test -s "$MF_OUTPUT/athletic.glb"
           test -s "$MF_OUTPUT/defined.glb"
           python3 android/tools/mpfb/validate.py "$MF_OUTPUT"
+          for clip in mpfb-pilot mpfb-curl-muscles mpfb-press mpfb-squat; do
+            for pose in start peak; do
+              for view in front threequarter; do
+                test -s "$MF_OUTPUT/$clip-$pose-$view.png"
+              done
+            done
+          done
+          test -s "$MF_OUTPUT/mpfb-curl-muscles-slow.glb"
           sha256sum "$MF_OUTPUT"/*.glb > "$MF_OUTPUT/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         with:
-          name: Alpha10-Visual-Review
+          name: Alpha11-Visual-Review
           path: android/build/mpfb-candidates/*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -108,6 +116,12 @@ jobs:
             echo "Repository rate limited; retrying with existing Gradle cache"
             sleep $((attempt * 60))
           done
+      - name: Verify standalone preview package
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          test "$("$bt/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")" = com.personal.musclefit.studiopreview
+          "$bt/apksigner" verify "$apk"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -116,6 +130,6 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: PersonalMuscleFit-Alpha10-debug
+          name: PersonalMuscleFit-Alpha11-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

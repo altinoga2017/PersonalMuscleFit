@@ -36,9 +36,15 @@ def validate(path):
         assert j.get('animations'), 'Missing animation'
         assert all(a.get('channels') and a.get('samplers') for a in j['animations'])
         for animation in j['animations']:
-            for sampler in animation['samplers']:
+            for channel in animation['channels']:
+                sampler=animation['samplers'][channel['sampler']]
                 times=[row[0] for row in read(sampler['input'])]
                 assert len(times)>1 and all(a<b for a,b in zip(times,times[1:])), 'Invalid key times'
-                assert all(math.isfinite(x) for row in read(sampler['output']) for x in row), 'Nonfinite animation'
+                keys=read(sampler['output'])
+                assert all(math.isfinite(x) for row in keys for x in row), 'Nonfinite animation'
+                if channel['target']['path']=='rotation':
+                    assert abs(abs(sum(a*b for a,b in zip(keys[0],keys[-1])))-1)<.001, 'Rotation loop jumps'
+                if channel['target']['path']=='translation':
+                    assert all(abs(a-b)<.001 for a,b in zip(keys[0],keys[-1])), 'Translation loop jumps'
     print(path.name, 'PASS')
 for path in sorted(Path(sys.argv[1]).glob('*.glb')): validate(path)

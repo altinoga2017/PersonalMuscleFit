@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
@@ -27,7 +30,7 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("workouts", MODE_PRIVATE)
         val available = assets.list("models")?.toSet().orEmpty()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF76DDB1))) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF76DDB1), background = Color(0xFF101719), surface = Color(0xFF142023))) {
                 var selected by rememberSaveable { mutableStateOf(exercises.first()) }
                 var reps by rememberSaveable { mutableIntStateOf(10) }
                 var total by remember { mutableIntStateOf(prefs.getInt("sets", 0)) }
@@ -41,11 +44,23 @@ class MainActivity : ComponentActivity() {
                 var region by rememberSaveable { mutableStateOf(false) }
                 val motions = listOf("mpfb-pilot" to "Curl", "mpfb-alternating" to "Alternating", "mpfb-lateral" to "Lateral", "mpfb-front" to "Front", "mpfb-press" to "Press", "mpfb-squat" to "Squat")
                 val pilotAvailable = "mpfb-pilot.glb" in available
-                val filename = if (pilot && pilotAvailable) (if (motion == "mpfb-pilot" && region && "mpfb-curl-muscles.glb" in available) "mpfb-curl-muscles.glb" else if (motion == "mpfb-pilot" && slow && "mpfb-curl-slow.glb" in available) "mpfb-curl-slow.glb" else "$motion.glb") else slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
+                val curlModel = when {
+                    region && slow -> "mpfb-curl-muscles-slow.glb"
+                    region -> "mpfb-curl-muscles.glb"
+                    slow -> "mpfb-curl-slow.glb"
+                    else -> "mpfb-pilot.glb"
+                }
+                val studioFile = if (motion == "mpfb-pilot" && curlModel in available) curlModel else "$motion.glb"
+                val filename = if (pilot && pilotAvailable) studioFile
+                    else slug(selected) + (if (anatomy) "-anatomy" else "-studio") + ".glb"
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("MuscleFit Native", style = MaterialTheme.typography.headlineSmall)
-                        Text("Alpha 10 • offline")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("MuscleFit", style = MaterialTheme.typography.headlineSmall)
+                            Text("STUDIO PREVIEW", color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
                         if (pilotAvailable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = !pilot, onClick = { pilot = false; reset++ }, label = { Text("Exercises") })
                             FilterChip(selected = pilot, onClick = { pilot = true; reset++ }, label = { Text("3D Studio") })
@@ -64,32 +79,38 @@ class MainActivity : ComponentActivity() {
                             FilterChip(selected = !anatomy, onClick = { anatomy = false }, label = { Text("Studio") })
                         }
                         Text(selected, style = MaterialTheme.typography.titleLarge)
-                        Text("Red: primary muscles • Orange: secondary muscles")
+                        if (anatomy) Text("Red: primary • Orange: secondary", style = MaterialTheme.typography.bodySmall)
                         } else {
-                            Text("MPFB Defined • motion studio", style = MaterialTheme.typography.titleLarge)
+                            Text(motions.firstOrNull { it.first == motion }?.second ?: "Motion study",
+                                style = MaterialTheme.typography.titleLarge)
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 motions.filter { (id, _) -> "$id.glb" in available }.forEach { (id, label) ->
                                     FilterChip(selected = motion == id, onClick = { motion = id; reset++ }, label = { Text(label) })
                                 }
                             }
-                            if (motion == "mpfb-pilot" && "mpfb-curl-slow.glb" in available) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(selected = !slow && !region, onClick = { slow = false; region = false }, label = { Text("1×") })
-                                    FilterChip(selected = slow, onClick = { slow = true; region = false }, label = { Text("0.5×") })
-                                    if ("mpfb-curl-muscles.glb" in available) FilterChip(selected = region, onClick = { region = !region; slow = false }, label = { Text("Arm focus") })
+                            if (motion == "mpfb-pilot") {
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected = slow, onClick = { slow = !slow },
+                                        label = { Text(if (slow) "Speed: 0.5×" else "Speed: 1×") })
+                                    if ("mpfb-curl-muscles.glb" in available) {
+                                        FilterChip(selected = region, onClick = { region = !region },
+                                            label = { Text("Biceps focus") })
+                                    }
                                 }
                             }
-                            Text("Motion studies • arm tint is approximate", style = MaterialTheme.typography.bodySmall)
+                            Text(if (motion == "mpfb-pilot" && region) "Color shows the approximate biceps region"
+                                else "Offline motion study", style = MaterialTheme.typography.bodySmall)
                         }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
                             if (filename in available) {
                                 key(filename, reset, playing) { NativeViewer("models/" + filename, playing, Modifier.fillMaxSize()) }
                             } else {
-                                Text("Model not bundled. Run the asset exporter before building.")
+                                Text("3D model unavailable in this build.", modifier = Modifier.padding(12.dp))
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { playing = !playing }) { Text(if (playing) "Stop" else "Play from start") }
+                            OutlinedButton(onClick = { playing = !playing }) { Text(if (playing) "Stop" else "Play") }
                             OutlinedButton(onClick = { reset++ }) { Text("Reset view") }
                         }
                         if (!pilot) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

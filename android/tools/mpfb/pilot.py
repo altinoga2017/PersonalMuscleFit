@@ -53,11 +53,19 @@ mid=(min(xs)+max(xs))*.5
 def smooth(a,b,x):
     t=max(0,min(1,(x-a)/(b-a)))
     return t*t*(3-2*t)
-skin=(.38,.40,.43)
-cloth=(.028,.047,.068)
+skin=(.32,.38,.42)
+cloth=(.015,.038,.058)
 colors=body.data.color_attributes.new(name='StudioColor',type='FLOAT_COLOR',domain='POINT')
 body.data.color_attributes.active_color=colors
 body.data.color_attributes.render_color_index=0
+# Rest-space biceps mask: only the anterior upper arm, faded clear of
+# the shoulder cap and elbow. This is a muscle-region cue, not a muscle mesh.
+arm_landmarks = {}
+for side in ('L', 'R'):
+    a = rig.matrix_world @ rig.data.bones['upperarm01.'+side].head_local
+    b = rig.matrix_world @ rig.data.bones['lowerarm01.'+side].head_local
+    arm_landmarks[side] = (a, b-a)
+
 def paint(region=None):
     for v in body.data.vertices:
         p=body.matrix_world @ v.co
@@ -65,40 +73,150 @@ def paint(region=None):
         x=abs(p.x-mid)/height
         # Continuous waistband and leg hems. The central pelvis is included.
         c=smooth(.345,.36,h)*(1-smooth(.585,.595,h))*(1-smooth(.15,.19,x))
-        arm=sum(w for i,w in weights[v.index].items() if 'upperarm' in groups[i].name.lower())
-        fore=sum(w for i,w in weights[v.index].items() if 'lowerarm' in groups[i].name.lower())
-        leg=sum(w for i,w in weights[v.index].items() if 'upperleg' in groups[i].name.lower())
-        mask={'curl':arm,'shoulder':arm*smooth(.73,.84,h),'squat':leg}.get(region,0)
-        tint=min(.85,mask*.85)*(1-c)
-        rgb=[(skin[k]*(1-c)+cloth[k]*c)*(1-tint)+(.65,.045,.025)[k]*tint for k in range(3)]
+        mask=0
+        if region=='curl':
+            side='L' if p.x>mid else 'R'
+            shoulder,axis=arm_landmarks[side]
+            t=(p-shoulder).dot(axis)/axis.length_squared
+            front=(shoulder+axis*t).y-p.y
+            arm=sum(w for i,w in weights[v.index].items() if groups[i].name.startswith('upperarm'))
+            mask=smooth(.30,.83,arm)*smooth(.14,.31,t)*(1-smooth(.77,.98,t))*smooth(.003,.035,front)
+        tint=.88*mask*(1-c)
+        rgb=[(skin[k]*(1-c)+cloth[k]*c)*(1-tint)+(.83,.09,.045)[k]*tint for k in range(3)]
         colors.data[v.index].color=(*rgb,1)
     body.data.update()
 paint()
 for p in body.data.polygons:
     p.material_index=0; p.use_smooth=True
-# Four independent motion studies. These remain previews, not validated exercise instruction.
+# Posed motion studies; review exercise form separately before release.
 scene=bpy.context.scene
 scene.render.fps=30; scene.frame_start=1; scene.frame_end=91
-def rotate_toward(pb, target, amount):
-    rest=(pb.bone.tail_local-pb.bone.head_local).normalized()
-    axis=rest.cross(Vector(target).normalized())
-    if axis.length<1e-6: return Quaternion()
-    local=pb.bone.matrix_local.to_3x3().inverted() @ axis.normalized()
-    return Quaternion(local.normalized(),amount)
-def export_motion(name, joints, duration=90, region=None, review=False):
+sides=('L','R')
+
+def point(bone):
+    return rig.pose.bones[bone].head.copy()
+
+def aim(bone, end, direction, palm_out=None):
+    """Aim a whole limb segment, including its twist bones, in rig space."""
+    pb=rig.pose.bones[bone]
+    basis=pb.bone.matrix_local.to_quaternion()
+    rest=rig.data.bones[end].head_local-pb.bone.head_local
+    direction=Vector(direction).normalized()
+    delta=rest.normalized().rotation_difference(direction)
+    if palm_out is not None:
+        side=bone[-1]
+        rest_across=(rig.data.bones['finger2-1.'+side].head_local
+                     -rig.data.bones['finger5-1.'+side].head_local)
+        current=delta @ rest_across
+        desired=Vector((palm_out,0,0))
+        current=(current-direction*direction.dot(current)).normalized()
+        desired=(desired-direction*direction.dot(desired)).normalized()
+        roll=math.atan2(direction.dot(current.cross(desired)),current.dot(desired))
+        delta=Quaternion(direction,roll) @ delta
+    target=delta @ basis
+    parent=pb.parent
+    rel=(parent.bone.matrix_local.inverted() @ pb.bone.matrix_local).to_quaternion() if parent else basis
+    inherited=parent.matrix.to_quaternion() @ rel if parent else rel
+    pb.rotation_quaternion=inherited.inverted() @ target
+
+def pose_arms(mode, t):
+    targets={}
+    for side in sides:
+        sign=1 if side=='L' else -1
+        phase=.5-.5*math.cos(2*math.pi*t)
+        if mode=='alternating':
+            local=max(0,min(1,2*t-(side=='R')))
+            phase=.5-.5*math.cos(2*math.pi*local)
+        if mode in ('curl','alternating'):
+            angle=math.radians(10+116*phase)
+            upper=(sign*.12,-.045,-1)
+            lower=(sign*.045,-math.sin(angle),-math.cos(angle))
+        elif mode=='press':
+            angle=math.radians(10+74*phase)
+            upper=(sign*math.cos(angle),-.18,math.sin(angle))
+            lower=(sign*.06,-.06,1)
+        else:
+            angle=math.radians(7+82*phase)
+            upper=(sign*math.sin(angle),-.15,-math.cos(angle)) if mode=='lateral' else (sign*.12,-math.sin(angle),-math.cos(angle))
+            lower=(upper[0],upper[1]-.14,upper[2])
+        aim('upperarm01.'+side,'lowerarm01.'+side,upper)
+        targets[side]=lower
+    bpy.context.view_layer.update()
+    for side,lower in targets.items():
+        sign=(1 if side=='L' else -1) if mode in ('curl','alternating') else None
+        aim('lowerarm01.'+side,'wrist.'+side,lower,palm_out=sign)
+
+def pose_squat(t):
+    phase=.5-.5*math.cos(2*math.pi*t)
+    root=rig.pose.bones['root']
+    root.location=root.bone.matrix_local.to_quaternion().inverted() @ Vector((0,.19*phase,-.28*phase))
+    bpy.context.view_layer.update()
+    ankles={}
+    for side in sides:
+        upper,knee,foot=('upperleg01.'+side,'lowerleg01.'+side,'foot.'+side)
+        hip=point(upper)
+        rest=rig.data.bones
+        ankle=rest[foot].head_local.copy()
+        # Two-link leg solve; project forward onto the plane perpendicular to
+        # the hip-to-ankle axis so knees bend forward, keeping ankles planted.
+        v=ankle-hip
+        l1=(rest[knee].head_local-rest[upper].head_local).length
+        l2=(rest[foot].head_local-rest[knee].head_local).length
+        dist=max(abs(l1-l2)+1e-6,min(v.length,l1+l2-1e-6))
+        axis=v.normalized()
+        pole=Vector((0,-1,0))
+        pole=(pole-axis*pole.dot(axis)).normalized()
+        along=(l1*l1-l2*l2+dist*dist)/(2*dist)
+        k=hip+axis*along+pole*math.sqrt(max(0,l1*l1-along*along))
+        aim(upper,knee,k-hip)
+        ankles[side]=ankle
+    bpy.context.view_layer.update()
+    for side,ankle in ankles.items():
+        knee='lowerleg01.'+side
+        aim(knee,'foot.'+side,ankle-point(knee))
+        aim('upperarm01.'+side,'lowerarm01.'+side,(.16 if side=='L' else -.16,-.4,-1))
+    bpy.context.view_layer.update()
+    for side in sides:
+        fp=rig.pose.bones['foot.'+side]
+        inherited=fp.parent.matrix.to_quaternion() @ (fp.parent.bone.matrix_local.inverted() @ fp.bone.matrix_local).to_quaternion()
+        fp.rotation_quaternion=inherited.inverted() @ fp.bone.matrix_local.to_quaternion()
+        aim('lowerarm01.'+side,'wrist.'+side,(.03 if side=='L' else -.03,-.8,.55))
+
+def export_motion(name, mode, duration=90, region=None, review=False):
     paint(region)
     scene.frame_end=duration+1
     rig.animation_data_clear()
+    animated=[pb for pb in rig.pose.bones if pb.name.startswith(
+        ('upperarm01.','lowerarm01.','upperleg01.','lowerleg01.','foot.'))]
+    root=rig.pose.bones['root']
+    root.location=(0,0,0)
     for pb in rig.pose.bones:
         pb.rotation_mode='QUATERNION'; pb.rotation_quaternion=Quaternion()
+    previous={}
+    checks=[]
     for frame in range(1,duration+2):
+        bpy.context.view_layer.update()
         t=(frame-1)/duration
-        # cosine easing, identical initial/final pose and zero endpoint velocity
-        phase=.5-.5*math.cos(2*math.pi*t)
-        for bone,target,base,excursion in joints:
-            pb=rig.pose.bones[bone]
-            pb.rotation_quaternion=rotate_toward(pb,target,math.radians(base+excursion*phase))
-            pb.keyframe_insert(data_path='rotation_quaternion',frame=frame,group=bone)
+        if mode=='squat':
+            pose_squat(t)
+            root.keyframe_insert(data_path='location',frame=frame,group=root.name)
+        else:
+            pose_arms(mode,t)
+        for pb in animated:
+            q=pb.rotation_quaternion.copy()
+            if pb.name in previous and q.dot(previous[pb.name])<0:
+                q.negate()
+            pb.rotation_quaternion=q
+            previous[pb.name]=q.copy()
+            pb.keyframe_insert(data_path='rotation_quaternion',frame=frame,group=pb.name)
+        bpy.context.view_layer.update()
+        if mode in ('curl','alternating'):
+            assert all(abs(point('lowerarm01.'+side).x-point('upperarm01.'+side).x)<.045 for side in sides), 'Curl elbow drift'
+        if mode=='squat':
+            drift=max((point('foot.'+side)-rig.data.bones['foot.'+side].head_local).length for side in sides)
+            checks.append(drift)
+    if checks:
+        assert max(checks)<.015, f'Squat feet drifted {max(checks):.4f} m'
     # Measure the deformed mesh across the entire clip, not the rest-pose rig.
     low=Vector((1e9,1e9,1e9)); high=-low
     for frame in range(1,duration+2,5):
@@ -145,7 +263,7 @@ def export_motion(name, joints, duration=90, region=None, review=False):
         camdata=bpy.data.cameras.new('ReviewCamera')
         cam=bpy.data.objects.new('ReviewCamera',camdata)
         scene.collection.objects.link(cam); scene.camera=cam
-        camdata.type='ORTHO'; camdata.ortho_scale=1.05
+        camdata.type='ORTHO'; camdata.ortho_scale=.91
         for frame,label in [(1,'start'),(duration//2+1,'peak')]:
             scene.frame_set(frame)
             for az,angle in [('front',0),('threequarter',math.pi/4)]:
@@ -160,16 +278,13 @@ def export_motion(name, joints, duration=90, region=None, review=False):
         o.parent=parent; o.matrix_parent_inverse=inverse; o.matrix_basis=basis
     bpy.data.objects.remove(wrapper,do_unlink=True)
     bpy.context.view_layer.update()
-sides=['L','R']
-# Bring upper arms toward the torso before elbow flexion.
-neutral=[('upperarm01.'+s,(0,0,-1),35,0) for s in sides]
-export_motion('mpfb-pilot',neutral+[('lowerarm01.'+s,(0,-.55,1),5,85) for s in sides],review=True)
-export_motion('mpfb-curl-muscles',neutral+[('lowerarm01.'+s,(0,-.55,1),5,85) for s in sides],region='curl',review=True)
-export_motion('mpfb-alternating',neutral+[('lowerarm01.L',(0,-.55,1),5,85),('lowerarm01.R',(0,-.55,1),90,-85)])
-export_motion('mpfb-lateral',[('upperarm01.'+s,(0,0,-1),35,-35) for s in sides])
-# Front raise uses a single shoulder rotation per arm.
-export_motion('mpfb-front',[('upperarm01.'+s,(0,-1,0),0,70) for s in sides])
-export_motion('mpfb-press',[('upperarm01.'+s,(0,0,1),25,45) for s in sides]+[('lowerarm01.'+s,(0,0,1),65,-55) for s in sides])
-export_motion('mpfb-squat',[('upperleg01.'+s,(0,-1,0),0,55) for s in sides]+[('lowerleg01.'+s,(0,1,0),0,85) for s in sides])
-export_motion('mpfb-curl-slow',neutral+[('lowerarm01.'+s,(0,-.55,1),5,85) for s in sides],duration=180)
+export_motion('mpfb-pilot','curl',review=True)
+export_motion('mpfb-curl-muscles','curl',region='curl',review=True)
+export_motion('mpfb-curl-muscles-slow','curl',duration=180,region='curl')
+export_motion('mpfb-alternating','alternating',duration=150)
+export_motion('mpfb-lateral','lateral')
+export_motion('mpfb-front','front')
+export_motion('mpfb-press','press',review=True)
+export_motion('mpfb-squat','squat',review=True)
+export_motion('mpfb-curl-slow','curl',duration=180)
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'mpfb-pilot.blend'))
