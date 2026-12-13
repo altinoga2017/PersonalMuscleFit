@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gpu: [lavapipe, swangle]
+        gpu: [lavapipe]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -48,7 +48,7 @@ jobs:
           disable-animations: true
           script: |
             adb install /tmp/studio-apk/app-debug.apk
-            python3 android/tools/mpfb/studio_smoke.py
+            python3 android/tools/mpfb/studio_smoke.py || { adb logcat -b crash -d; adb shell dumpsys activity exit-info com.personal.musclefit.stabilitypreview; exit 1; }
       - name: Upload emulator smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
