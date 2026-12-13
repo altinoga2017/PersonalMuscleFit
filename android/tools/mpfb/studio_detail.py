@@ -14,33 +14,60 @@ def shape_physique(body, rig, weights, groups):
     to_rig=rig.matrix_world.inverted() @ body.matrix_world
     to_body=to_rig.inverted()
     bones=rig.data.bones
+    limbs = {}
+    for side in SIDES:
+        for start, end in (('upperarm01','lowerarm01'), ('lowerarm01','wrist'),
+                           ('upperleg01','lowerleg01')):
+            a, b = (bones[name+'.'+side].head_local for name in (start,end))
+            axis=b-a
+            along=axis.normalized()
+            forward=Vector((0,-1,0))
+            forward=(forward-along*forward.dot(along)).normalized()
+            limbs[side,start]=(a,axis,forward)
     for v in body.data.vertices:
         p=to_rig @ v.co
         x,y,z=p
+        ax=abs(x)
         side='L' if x>=0 else 'R'
-        w={groups[i].name:w for i,w in weights[v.index].items()}
-        for a_name,b_name,bias in [('upperarm01','lowerarm01',.45),
-                                   ('lowerarm01','wrist',.18),
-                                   ('upperleg01','lowerleg01',.13)]:
-            family=a_name[:-2]
-            influence=sum(value for name,value in w.items() if name.startswith(family))
+        w={groups[i].name:value for i,value in weights[v.index].items()}
+        for name, bias in (('upperarm01',.30),('lowerarm01',.16),('upperleg01',.13)):
+            influence=sum(value for bone,value in w.items() if bone.startswith(name[:-2]))
             if influence<.03:
                 continue
-            a,b=[bones[name+'.'+side].head_local for name in (a_name,b_name)]
-            axis=b-a
+            a,axis,front=limbs[side,name]
             t=(p-a).dot(axis)/axis.length_squared
+            radial=p-(a+axis*t)
+            if radial.length<1e-5:
+                continue
+            facing=radial.normalized().dot(front)
+            weight=fade(.1,.8,influence)
             belly=fade(.04,.30,t)*(1-fade(.63,.95,t))
-            p+=(p-(a+axis*t))*(bias*belly*fade(.1,.8,influence))
-        # Expand chest and lats more than waist, preserving shoulder landmarks.
+            p+=radial*(bias*belly*weight)
+            if name=='upperarm01':
+                # Separate the shoulder cap from the biceps and triceps. Broad
+                # directional lobes keep the silhouette continuous at the elbow.
+                cap=math.exp(-((t-.13)/.14)**2)
+                biceps=math.exp(-((t-.44)/.20)**2)*fade(.04,.92,facing)
+                triceps=math.exp(-((t-.38)/.24)**2)*fade(.05,.97,-facing)
+                side_seam=math.exp(-((t-.31)/.077)**2)*(1-abs(facing))**2
+                offset=.009*cap+.012*biceps+.010*triceps-.006*side_seam
+                p+=radial.normalized()*(offset*weight*fade(-.10,.08,t)*(1-fade(.79,.97,t)))
+            elif name=='lowerarm01':
+                taper=math.exp(-((t-.25)/.19)**2)*fade(-.20,.82,facing)
+                p+=radial.normalized()*(.006*taper*weight)
+        # Seed sculpted contours in mesh geometry (not drawn-on shadows).
         torso=1-min(1,sum(value for name,value in w.items()
                          if name.startswith(('upperarm','lowerarm','shoulder','finger','wrist'))))
         rib=math.exp(-((z-1.27)/.145)**2)*torso
-        p.x+=x*.13*rib*(1-fade(.17,.26,abs(x)))
+        p.x+=x*.13*rib*(1-fade(.17,.26,ax))
         if y<-.035:
-            pec=math.exp(-((z-1.315)/.066)**2-((abs(x)-.105)/.075)**2)
-            p.y-=.032*pec*torso*fade(.035,.12,-y)
-            ab=math.exp(-((z-1.10)/.115)**2-((abs(x)-.048)/.038)**2)
-            p.y-=.009*ab*torso*fade(.035,.06,-y)
+            pec_z=1.314+.14*(ax-.105)
+            pec=math.exp(-((z-pec_z)/.060)**2-((ax-.105)/.072)**2)
+            lower_edge=math.exp(-((z-(pec_z-.058))/.021)**2-((ax-.102)/.076)**2)
+            abs_shape=sum(gain*math.exp(-((z-center)/width)**2-((ax-.047)/.036)**2)
+                          for center,width,gain in ((1.193,.029,1.),(1.126,.029,.90),(1.063,.032,.73)))
+            oblique=math.exp(-((ax-.123)/.049)**2-((z-1.135-.29*(ax-.11))/.118)**2)
+            p.y-=torso*fade(.04,.125,-y)*(.044*pec-.012*lower_edge+.019*abs_shape+.008*oblique)
         v.co=to_body @ p
     body.data.update()
 

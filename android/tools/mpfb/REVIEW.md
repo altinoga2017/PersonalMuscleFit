@@ -17,3 +17,7 @@ The MPFB character uses its existing licensed base and rig. New gym props, sculp
 ## Alpha 13: Studio stability
 
 The 3D view retains one renderer and swaps only the active asset. Play/Stop and Reset view do not reload a healthy model. The Android emulator workflow checks all Studio exercise and Curl variant switches, playback controls, and round-trips through the legacy viewer with the original app process still alive. It does not replace a physical-device check. Alpha 13 leaves Alpha 12 and older preview data alone by installing as MuscleFit Stability Preview. The artwork is unchanged from Alpha 12.
+
+## Alpha 14: Anatomical definition
+
+Reshaped deltoid, biceps and triceps lobes, upper forearm taper, and the chest/abdominal transitions on the existing continuous rigged mesh. Dumbbell attachments and motions are unchanged. Studio uses a rougher skin material and skips the optional post-process blit that failed to compile on one Android emulator GPU configuration. Biceps Focus is still a regional visual cue rather than medical segmentation.

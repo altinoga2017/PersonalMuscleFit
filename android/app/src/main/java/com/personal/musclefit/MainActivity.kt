@@ -168,7 +168,11 @@ private fun NativeViewer(path: String?, playing: Boolean, reset: Int, modifier: 
             engine = engine,
             modelLoader = loader,
             childNodes = roots,
-            onViewCreated = { home.value = cameraNode.transform },
+            onViewCreated = {
+                // Avoid the optional post-process blit shader on low-end drivers.
+                view.isPostProcessingEnabled = false
+                home.value = cameraNode.transform
+            },
             onViewUpdated = {
                 val loaded = models.show(path, playing, reset)
                 contentDescription = if (loaded) "3D model loaded: $path" else null

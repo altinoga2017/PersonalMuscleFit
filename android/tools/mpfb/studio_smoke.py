@@ -19,8 +19,16 @@ def alive():
 
 def hierarchy():
     alive()
-    adb("shell", "uiautomator", "dump", "/sdcard/musclefit-smoke.xml")
-    return ET.fromstring(adb("shell", "cat", "/sdcard/musclefit-smoke.xml"))
+    target = "/sdcard/musclefit-smoke.xml"
+    for _ in range(4):
+        adb("shell", "rm", "-f", target)
+        adb("shell", "uiautomator", "dump", target)
+        alive()
+        try:
+            return ET.fromstring(adb("shell", "cat", target))
+        except (subprocess.CalledProcessError, ET.ParseError):
+            time.sleep(0.6)
+    raise AssertionError("App stayed alive but Android did not expose its UI hierarchy")
 
 
 def locate(root, value, attr):
@@ -86,6 +94,8 @@ try:
     with open("/tmp/musclefit-studio.png", "wb") as output:
         subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=output, check=True, timeout=15)
     alive()
+    crash = adb("logcat", "-b", "crash", "-d")
+    assert PKG not in crash, crash
 finally:
     with open("/tmp/musclefit-studio.log", "w") as output:
         subprocess.run(["adb", "logcat", "-d", "-t", "2000"], stdout=output, timeout=25)

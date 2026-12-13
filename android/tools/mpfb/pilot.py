@@ -39,8 +39,8 @@ shape_physique(body, rig, weights, groups)
 def material(name):
     m=bpy.data.materials.new(name); m.use_nodes=True
     p=m.node_tree.nodes.get('Principled BSDF')
-    p.inputs['Roughness'].default_value=.87
-    p.inputs['Specular IOR Level'].default_value=.24
+    p.inputs['Roughness'].default_value=.91
+    p.inputs['Specular IOR Level'].default_value=.18
     attr=m.node_tree.nodes.new('ShaderNodeVertexColor')
     attr.layer_name='StudioColor'
     m.node_tree.links.new(attr.outputs['Color'],p.inputs['Base Color'])

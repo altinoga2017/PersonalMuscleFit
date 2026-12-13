@@ -49,8 +49,15 @@ jobs:
         run: |
           git clone https://github.com/makehumancommunity/mpfb2.git /tmp/mpfb2
           git -C /tmp/mpfb2 checkout --detach "$MF_MPFB_REV"
-          curl -fL --retry 3 https://download.blender.org/release/Blender4.5/blender-4.5.3-linux-x64.tar.xz -o /tmp/blender.tar.xz
-          tar -xJf /tmp/blender.tar.xz -C /tmp
+          for mirror in https://download.blender.org/release https://mirrors.ocf.berkeley.edu/blender/release https://ftp.nluug.nl/pub/graphics/blender/release https://mirrors.dotsrc.org/blender/release; do
+            if curl -fL --connect-timeout 12 --max-time 180 --retry 1 "$mirror/Blender4.5/blender-4.5.3-linux-x64.tar.xz" -o /tmp/blender.tar.xz &&
+               echo "975c58fcb244273838534bba771e64ad87739216b0f9b39a888531a49a72d845  /tmp/blender.tar.xz" | sha256sum -c - &&
+               tar -xJf /tmp/blender.tar.xz -C /tmp; then
+              break
+            fi
+          done
+          test -x /tmp/blender-4.5.3-linux-x64/blender
+          /tmp/blender-4.5.3-linux-x64/blender --version
       - name: Install headless graphics runtime
         if: steps.previous.outcome != 'success'
         run: |
@@ -85,7 +92,7 @@ jobs:
           sha256sum "$MF_OUTPUT"/*.glb > "$MF_OUTPUT/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         with:
-          name: Alpha13-Visual-Review
+          name: Alpha14-Visual-Review
           path: android/build/mpfb-candidates/*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -159,7 +166,7 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: PersonalMuscleFit-Alpha13-debug
+          name: PersonalMuscleFit-Alpha14-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Enable Android emulator acceleration
@@ -173,7 +180,7 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
             adb install android/app/build/outputs/apk/debug/app-debug.apk
@@ -182,6 +189,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Alpha13-Studio-Smoke
+          name: Alpha14-Studio-Smoke
           path: /tmp/musclefit-studio.*
           if-no-files-found: ignore
