@@ -37,6 +37,18 @@ def validate(path):
         nodes={n.get('name'): (i,n) for i,n in enumerate(j['nodes'])}
         parent={child:i for i,n in enumerate(j['nodes']) for child in n.get('children',[])}
         assert 'StudioGround' in nodes, 'Missing studio floor'
+        for name,(_,node) in nodes.items():
+            if 'mesh' not in node:
+                continue
+            for primitive in j['meshes'][node['mesh']]['primitives']:
+                attrs=primitive['attributes']
+                colors={key for key in attrs if key.startswith('COLOR_')}
+                if name=='StudioGround' or (name or '').startswith('StudioDumbbell_'):
+                    assert not colors, (path.name, name, 'preview-only color leaked into GLB', colors)
+                elif 'skin' in node:
+                    assert colors=={'COLOR_0'}, (path.name, name, 'unexpected skin color attributes', colors)
+                else:
+                    assert colors.issubset({'COLOR_0'}), (path.name, name, colors)
         if path.stem=='mpfb-squat':
             assert not any((name or '').startswith('StudioDumbbell_') for name in nodes), 'Unexpected squat equipment'
         else:
@@ -60,4 +72,10 @@ def validate(path):
                 if channel['target']['path']=='translation':
                     assert all(abs(a-b)<.001 for a,b in zip(keys[0],keys[-1])), 'Translation loop jumps'
     print(path.name, 'PASS')
-for path in sorted(Path(sys.argv[1]).glob('*.glb')): validate(path)
+out=Path(sys.argv[1])
+expected={'pilot','curl-slow','curl-muscles','curl-muscles-slow',
+          'alternating','lateral','front','press','squat'}
+actual={path.stem.removeprefix('mpfb-') for path in out.glob('mpfb-*.glb')}
+assert actual==expected, ('Missing or unexpected Studio clips', expected-actual, actual-expected)
+for path in sorted(out.glob('*.glb')):
+    validate(path)

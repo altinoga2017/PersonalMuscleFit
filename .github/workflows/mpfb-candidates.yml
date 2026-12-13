@@ -92,7 +92,7 @@ jobs:
           sha256sum "$MF_OUTPUT"/*.glb > "$MF_OUTPUT/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         with:
-          name: Alpha15-Visual-Review
+          name: Alpha16-Visual-Review
           path: android/build/mpfb-candidates/*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -166,7 +166,7 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: PersonalMuscleFit-Alpha15-debug
+          name: PersonalMuscleFit-Alpha16-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Enable Android emulator acceleration
@@ -190,6 +190,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Alpha15-Studio-Smoke
+          name: Alpha16-Studio-Smoke
           path: /tmp/musclefit-studio.*
           if-no-files-found: ignore

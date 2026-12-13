@@ -315,33 +315,43 @@ def export_motion(name, mode, duration=90, region=None, review=False):
         scene.render.resolution_percentage=100
         scene.display.shading.light='STUDIO'
         scene.display.shading.color_type='VERTEX'
-        # Workbench reads vertex color on the athlete; props have their own
-        # vertex colors to match their PBR materials in the exported file.
-        for o in [stage,*props]:
-            if not o.data.color_attributes:
+        # Add flat colors just for the stills. Leaving them on the rigid
+        # props makes later GLBs export COLOR_0 and COLOR_1; the Android
+        # Filament loader rejects those unused buffer slots.
+        review_colors=[]
+        camdata=None
+        cam=None
+        try:
+            for o in [stage,*props]:
                 layer=o.data.color_attributes.new(name='ReviewColor',type='FLOAT_COLOR',domain='POINT')
+                review_colors.append((o.data,layer))
                 rgba=o.data.materials[0].diffuse_color
                 for value in layer.data: value.color=rgba
                 o.data.color_attributes.active_color=layer
-        scene.display.shading.show_shadows=False
-        scene.display.shading.show_cavity=True
-        scene.display.shading.cavity_type='BOTH'
-        scene.display.shading.background_type='WORLD'
-        scene.world.color=(.081,.095,.103)
-        camdata=bpy.data.cameras.new('ReviewCamera')
-        cam=bpy.data.objects.new('ReviewCamera',camdata)
-        scene.collection.objects.link(cam); scene.camera=cam
-        camdata.type='ORTHO'; camdata.ortho_scale=.91
-        peak=round(duration*(.50 if mode=='squat' else .44))+1
-        for frame,label in [(1,'start'),(peak,'peak')]:
-            scene.frame_set(frame)
-            for az,angle in [('front',0),('threequarter',math.pi/4)]:
-                cam.location=(math.sin(angle)*2,-math.cos(angle)*2,.12)
-                cam.rotation_euler=(-cam.location).to_track_quat('-Z','Y').to_euler()
-                scene.render.filepath=str(out/(name+'-'+label+'-'+az+'.png'))
-                bpy.ops.render.render(write_still=True)
-        bpy.data.objects.remove(cam,do_unlink=True)
-        bpy.data.cameras.remove(camdata)
+            scene.display.shading.show_shadows=False
+            scene.display.shading.show_cavity=True
+            scene.display.shading.cavity_type='BOTH'
+            scene.display.shading.background_type='WORLD'
+            scene.world.color=(.081,.095,.103)
+            camdata=bpy.data.cameras.new('ReviewCamera')
+            cam=bpy.data.objects.new('ReviewCamera',camdata)
+            scene.collection.objects.link(cam); scene.camera=cam
+            camdata.type='ORTHO'; camdata.ortho_scale=.91
+            peak=round(duration*(.50 if mode=='squat' else .44))+1
+            for frame,label in [(1,'start'),(peak,'peak')]:
+                scene.frame_set(frame)
+                for az,angle in [('front',0),('threequarter',math.pi/4)]:
+                    cam.location=(math.sin(angle)*2,-math.cos(angle)*2,.12)
+                    cam.rotation_euler=(-cam.location).to_track_quat('-Z','Y').to_euler()
+                    scene.render.filepath=str(out/(name+'-'+label+'-'+az+'.png'))
+                    bpy.ops.render.render(write_still=True)
+        finally:
+            if cam is not None:
+                bpy.data.objects.remove(cam,do_unlink=True)
+            if camdata is not None:
+                bpy.data.cameras.remove(camdata)
+            for mesh,layer in review_colors:
+                mesh.color_attributes.remove(layer)
     wrapper.matrix_world=Matrix.Identity(4)
     for o,parent,world,inverse,basis in saved:
         o.parent=parent; o.matrix_parent_inverse=inverse; o.matrix_basis=basis

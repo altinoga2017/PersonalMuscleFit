@@ -11,8 +11,8 @@ android {
         applicationIdSuffix = ".stabilitypreview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.0-alpha15"
+        versionCode = 16
+        versionName = "1.0-alpha16"
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
