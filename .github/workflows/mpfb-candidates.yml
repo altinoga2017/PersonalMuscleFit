@@ -10,6 +10,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   generate:
     runs-on: ubuntu-24.04
@@ -18,18 +19,46 @@ jobs:
       MF_MPFB_REV: 3dd4b202ab5c2f1ac47e391d89302e0258ca3803
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check whether Alpha 12 assets can be reused
+        id: reuse
+        run: |
+          if git diff --quiet 8c54392519eaf97de49b9ac6f91496dba0d74c8d HEAD -- ':(glob)android/tools/mpfb/**/*.py' ':!android/tools/mpfb/studio_smoke.py'; then
+            echo 'unchanged=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download verified Alpha 12 source assets
+        id: previous
+        if: steps.reuse.outputs.unchanged == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: MuscleFit-MPFB-Candidates
+          github-token: ${{ github.token }}
+          run-id: 48955516255
+          path: android/build/mpfb-candidates
+      - name: Verify reused GLBs
+        if: steps.previous.outcome == 'success'
+        run: |
+          cd android/build/mpfb-candidates
+          sed -E 's#  .*/#  #' SHA256SUMS | sha256sum --check -
+          cd ../../..
+          python3 android/tools/mpfb/validate.py android/build/mpfb-candidates
       - name: Fetch pinned MPFB and Blender
+        if: steps.previous.outcome != 'success'
         run: |
           git clone https://github.com/makehumancommunity/mpfb2.git /tmp/mpfb2
           git -C /tmp/mpfb2 checkout --detach "$MF_MPFB_REV"
           curl -fL --retry 3 https://download.blender.org/release/Blender4.5/blender-4.5.3-linux-x64.tar.xz -o /tmp/blender.tar.xz
           tar -xJf /tmp/blender.tar.xz -C /tmp
       - name: Install headless graphics runtime
+        if: steps.previous.outcome != 'success'
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx-mesa0 libgbm1 xvfb xauth
           ldconfig -p | grep 'libEGL.so.1'
       - name: Generate candidate assets
+        if: steps.previous.outcome != 'success'
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
