@@ -13,3 +13,7 @@ The MPFB character uses its existing licensed base and rig. New gym props, sculp
 2. Validate all nine GLB files, including wrist parenting on the eight weighted variants; Squat is explicitly unweighted.
 3. Check the Android build, lint, signature and isolated APK package. Alpha 12 is a separate preview, not an upgrade for existing data.
 4. On phone: open Studio, try Curl with Biceps Focus and 0.5× together, orbit and watch the full repeat, then try Press. Check for clipping or poor contrast. Other legacy exercises and anatomy mode are unchanged, and motion is not trainer-certified.
+
+## Alpha 13: Studio stability
+
+The 3D view retains one renderer and swaps only the active asset. Play/Stop and Reset view do not reload a healthy model. The Android emulator workflow checks all Studio exercise and Curl variant switches, playback controls, and round-trips through the legacy viewer with the original app process still alive. It does not replace a physical-device check. Alpha 13 leaves Alpha 12 and older preview data alone by installing as MuscleFit Stability Preview. The artwork is unchanged from Alpha 12.

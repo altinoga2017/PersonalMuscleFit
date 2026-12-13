@@ -1,6 +1,7 @@
 package com.personal.musclefit
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -19,7 +20,13 @@ import io.github.sceneview.Scene
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoader
 import io.github.sceneview.rememberNodes
+import io.github.sceneview.gesture.CameraGestureDetector
+import io.github.sceneview.loaders.ModelLoader
+import io.github.sceneview.math.Transform
+import io.github.sceneview.model.ModelInstance
+import io.github.sceneview.model.model
 import io.github.sceneview.node.ModelNode
+import io.github.sceneview.node.Node
 
 private val exercises = listOf("Push-up", "Floor press", "Biceps curl", "Hammer curl", "Alternating curl", "Crunch", "Leg raise", "Lateral raise", "Shoulder press", "Front raise", "Bent-over row", "Goblet squat", "Calf raise", "Glute bridge")
 private fun slug(name: String) = name.lowercase(java.util.Locale.ROOT).replace(' ', '-')
@@ -62,15 +69,15 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.labelSmall)
                         }
                         if (pilotAvailable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = !pilot, onClick = { pilot = false; reset++ }, label = { Text("Exercises") })
-                            FilterChip(selected = pilot, onClick = { pilot = true; reset++ }, label = { Text("3D Studio") })
+                            FilterChip(selected = !pilot, onClick = { pilot = false }, label = { Text("Exercises") })
+                            FilterChip(selected = pilot, onClick = { pilot = true }, label = { Text("3D Studio") })
                         }
                         if (!pilot) {
                         Box {
                             OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) { Text("Choose exercise: $selected  ▾") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 exercises.forEach { name ->
-                                    DropdownMenuItem(text = { Text(name) }, onClick = { selected = name; menu = false; reset++ })
+                                    DropdownMenuItem(text = { Text(name) }, onClick = { selected = name; menu = false })
                                 }
                             }
                         }
@@ -92,7 +99,7 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.titleLarge)
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 motions.filter { (id, _) -> "$id.glb" in available }.forEach { (id, label) ->
-                                    FilterChip(selected = motion == id, onClick = { motion = id; reset++ }, label = { Text(label) })
+                                    FilterChip(selected = motion == id, onClick = { motion = id }, label = { Text(label) })
                                 }
                             }
                             if (motion == "mpfb-pilot") {
@@ -114,11 +121,12 @@ class MainActivity : ComponentActivity() {
                             }, style = MaterialTheme.typography.bodySmall)
                         }
                         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
-                            if (filename in available) {
-                                key(filename, reset, playing) { NativeViewer("models/" + filename, playing, Modifier.fillMaxSize()) }
-                            } else {
-                                Text("3D model unavailable in this build.", modifier = Modifier.padding(12.dp))
-                            }
+                            NativeViewer(
+                                path = if (filename in available) "models/$filename" else null,
+                                playing = playing,
+                                reset = reset,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { playing = !playing }) { Text(if (playing) "Stop" else "Play") }
@@ -143,15 +151,86 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NativeViewer(path: String, playing: Boolean, modifier: Modifier) {
+private fun NativeViewer(path: String?, playing: Boolean, reset: Int, modifier: Modifier) {
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
-    Scene(
-        modifier = modifier,
-        engine = engine,
-        modelLoader = loader,
-        childNodes = rememberNodes {
-            add(ModelNode(modelInstance = loader.createModelInstance(path), autoAnimate = playing))
+    // Keep the SurfaceView and its native resources alive when a chip changes.
+    val anchor = remember(engine) { Node(engine) }
+    val roots = rememberNodes { add(anchor) }
+    val models = remember(loader, anchor) { ViewerModels(loader, anchor) }
+    var modelUnavailable by remember { mutableStateOf(false) }
+    val home = remember { mutableStateOf<Transform?>(null) }
+    var lastReset by remember { mutableIntStateOf(reset) }
+
+    Box(modifier) {
+        Scene(
+            modifier = Modifier.fillMaxSize(),
+            engine = engine,
+            modelLoader = loader,
+            childNodes = roots,
+            onViewCreated = { home.value = cameraNode.transform },
+            onViewUpdated = {
+                val loaded = models.show(path, playing, reset)
+                contentDescription = if (loaded) "3D model loaded: $path" else null
+                modelUnavailable = !loaded
+                if (reset != lastReset) {
+                    home.value?.let { transform ->
+                        cameraNode.transform = transform
+                        cameraManipulator = CameraGestureDetector.DefaultCameraManipulator(
+                            orbitHomePosition = cameraNode.worldPosition
+                        ).also { if (width > 0 && height > 0) it.setViewport(width, height) }
+                    }
+                    lastReset = reset
+                }
+            }
+        )
+        if (modelUnavailable) {
+            Text("3D model couldn't load. Try another exercise or Reset view.",
+                modifier = Modifier.padding(12.dp))
         }
-    )
+    }
+}
+
+/** Called on the UI thread after SceneView has attached the stable anchor. */
+private class ViewerModels(private val loader: ModelLoader, private val anchor: Node) {
+    private var requestedPath: String? = null
+    private var node: ModelNode? = null
+    private var lastReset = -1
+    private var wasPlaying: Boolean? = null
+
+    fun show(path: String?, playing: Boolean, reset: Int): Boolean {
+        if (requestedPath != path || (node == null && lastReset != reset)) {
+            requestedPath = path
+            lastReset = reset
+            // First remove Filament entities from the scene. Only the asset loader owns
+            // these entities; calling ModelNode.destroy() here would also free its root.
+            node?.let { old ->
+                old.parent = null
+                node = null
+                loader.destroyModel(old.model)
+            }
+            wasPlaying = null
+            if (path != null) {
+                var instance: ModelInstance? = null
+                try {
+                    val loaded = loader.createModelInstance(path)
+                    instance = loaded
+                    val next = ModelNode(loaded, autoAnimate = false)
+                    next.parent = anchor
+                    node = next
+                } catch (e: Exception) {
+                    instance?.let { loader.destroyModel(it.model) }
+                    Log.e("MuscleFitViewer", "Unable to load $path", e)
+                }
+            }
+        }
+        val current = node ?: return false
+        if (playing != wasPlaying) {
+            for (index in 0 until current.animationCount) {
+                if (playing) current.playAnimation(index) else current.stopAnimation(index)
+            }
+            wasPlaying = playing
+        }
+        return true
+    }
 }

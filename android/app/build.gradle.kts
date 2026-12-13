@@ -8,11 +8,11 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.personal.musclefit"
-        applicationIdSuffix = ".athletepreview"
+        applicationIdSuffix = ".stabilitypreview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.0-alpha12"
+        versionCode = 13
+        versionName = "1.0-alpha13"
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
