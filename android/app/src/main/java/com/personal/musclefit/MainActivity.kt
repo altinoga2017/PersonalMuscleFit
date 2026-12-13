@@ -17,9 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.sceneview.Scene
+import io.github.sceneview.SceneView
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoader
-import io.github.sceneview.rememberNodes
 import io.github.sceneview.gesture.CameraGestureDetector
 import io.github.sceneview.loaders.ModelLoader
 import io.github.sceneview.math.Transform
@@ -155,9 +155,8 @@ private fun NativeViewer(path: String?, playing: Boolean, reset: Int, modifier: 
     val engine = rememberEngine()
     val loader = rememberModelLoader(engine)
     // Keep the SurfaceView and its native resources alive when a chip changes.
-    val anchor = remember(engine) { Node(engine) }
-    val roots = rememberNodes { add(anchor) }
-    val models = remember(loader, anchor) { ViewerModels(loader, anchor) }
+    val roots = remember { mutableStateOf<List<Node>>(emptyList()) }
+    val models = remember(loader) { ViewerModels(loader) }
     var modelUnavailable by remember { mutableStateOf(false) }
     val home = remember { mutableStateOf<Transform?>(null) }
     var lastReset by remember { mutableIntStateOf(reset) }
@@ -167,14 +166,15 @@ private fun NativeViewer(path: String?, playing: Boolean, reset: Int, modifier: 
             modifier = Modifier.fillMaxSize(),
             engine = engine,
             modelLoader = loader,
-            childNodes = roots,
+            childNodes = roots.value,
             onViewCreated = {
                 // Avoid the optional post-process blit shader on low-end drivers.
                 view.isPostProcessingEnabled = false
                 home.value = cameraNode.transform
             },
             onViewUpdated = {
-                val loaded = models.show(path, playing, reset)
+                val loaded = models.show(this, path, playing, reset)
+                roots.value = childNodes
                 contentDescription = if (loaded) "3D model loaded: $path" else null
                 modelUnavailable = !loaded
                 if (reset != lastReset) {
@@ -195,32 +195,36 @@ private fun NativeViewer(path: String?, playing: Boolean, reset: Int, modifier: 
     }
 }
 
-/** Called on the UI thread after SceneView has attached the stable anchor. */
-private class ViewerModels(private val loader: ModelLoader, private val anchor: Node) {
+/** Replace top-level render nodes without reparenting the GLB's native root. */
+private class ViewerModels(private val loader: ModelLoader) {
     private var requestedPath: String? = null
     private var node: ModelNode? = null
     private var lastReset = -1
     private var wasPlaying: Boolean? = null
 
-    fun show(path: String?, playing: Boolean, reset: Int): Boolean {
+    fun show(scene: SceneView, path: String?, playing: Boolean, reset: Int): Boolean {
         if (requestedPath != path || (node == null && lastReset != reset)) {
             requestedPath = path
             lastReset = reset
             // First remove Filament entities from the scene. Only the asset loader owns
             // these entities; calling ModelNode.destroy() here would also free its root.
             node?.let { old ->
-                old.parent = null
+                Log.d("MuscleFitViewer", "Detaching prior GLB")
+                scene.childNodes = emptyList()
                 node = null
+                scene.engine.flushAndWait()
+                Log.d("MuscleFitViewer", "Releasing detached GLB")
                 loader.destroyModel(old.model)
             }
             wasPlaying = null
             if (path != null) {
                 var instance: ModelInstance? = null
                 try {
+                    Log.d("MuscleFitViewer", "Loading $path")
                     val loaded = loader.createModelInstance(path)
                     instance = loaded
                     val next = ModelNode(loaded, autoAnimate = false)
-                    next.parent = anchor
+                    scene.childNodes = listOf(next)
                     node = next
                 } catch (e: Exception) {
                     instance?.let { loader.destroyModel(it.model) }

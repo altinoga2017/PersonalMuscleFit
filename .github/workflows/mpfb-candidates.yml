@@ -21,13 +21,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Check whether Alpha 12 assets can be reused
+      - name: Check whether Alpha 14 assets can be reused
         id: reuse
         run: |
-          if git diff --quiet 8c54392519eaf97de49b9ac6f91496dba0d74c8d HEAD -- ':(glob)android/tools/mpfb/**/*.py' ':!android/tools/mpfb/studio_smoke.py'; then
+          if git diff --quiet 5f0e1dacb1b87142bf320f83b545839cdf1f6eaf HEAD -- ':(glob)android/tools/mpfb/**/*.py' ':!android/tools/mpfb/studio_smoke.py'; then
             echo 'unchanged=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Download verified Alpha 12 source assets
+      - name: Download verified Alpha 14 source assets
         id: previous
         if: steps.reuse.outputs.unchanged == 'true'
         continue-on-error: true
@@ -35,7 +35,7 @@ jobs:
         with:
           name: MuscleFit-MPFB-Candidates
           github-token: ${{ github.token }}
-          run-id: 48955516255
+          run-id: 49091902152
           path: android/build/mpfb-candidates
       - name: Verify reused GLBs
         if: steps.previous.outcome == 'success'
@@ -92,7 +92,7 @@ jobs:
           sha256sum "$MF_OUTPUT"/*.glb > "$MF_OUTPUT/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         with:
-          name: Alpha14-Visual-Review
+          name: Alpha15-Visual-Review
           path: android/build/mpfb-candidates/*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -166,7 +166,7 @@ jobs:
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: PersonalMuscleFit-Alpha14-debug
+          name: PersonalMuscleFit-Alpha15-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Enable Android emulator acceleration
@@ -180,15 +180,16 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -memory 4096
           disable-animations: true
           script: |
             adb install android/app/build/outputs/apk/debug/app-debug.apk
-            python3 android/tools/mpfb/studio_smoke.py
+            adb logcat -G 12M
+            python3 android/tools/mpfb/studio_smoke.py || { adb logcat -d -s MuscleFitViewer Filament; adb logcat -b crash -d; adb shell dumpsys activity exit-info com.personal.musclefit.stabilitypreview; exit 1; }
       - name: Upload emulator smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Alpha14-Studio-Smoke
+          name: Alpha15-Studio-Smoke
           path: /tmp/musclefit-studio.*
           if-no-files-found: ignore
