@@ -30,7 +30,7 @@ def shape_physique(body, rig, weights, groups):
         ax=abs(x)
         side='L' if x>=0 else 'R'
         w={groups[i].name:value for i,value in weights[v.index].items()}
-        for name, bias in (('upperarm01',.30),('lowerarm01',.16),('upperleg01',.13)):
+        for name, bias in (('upperarm01',.21),('lowerarm01',.12),('upperleg01',.09)):
             influence=sum(value for bone,value in w.items() if bone.startswith(name[:-2]))
             if influence<.03:
                 continue
@@ -55,19 +55,32 @@ def shape_physique(body, rig, weights, groups):
             elif name=='lowerarm01':
                 taper=math.exp(-((t-.25)/.19)**2)*fade(-.20,.82,facing)
                 p+=radial.normalized()*(.006*taper*weight)
+            elif name=='upperleg01':
+                # Offset the inner and outer quadriceps peaks along the femur.
+                outside=radial.normalized().x*(1 if side=='L' else -1)
+                lateral=math.exp(-((t-.48)/.23)**2)*fade(.05,.90,outside)
+                medial=math.exp(-((t-.73)/.13)**2)*fade(.05,.85,-outside)
+                quad=(.009*lateral+.008*medial)*fade(-.32,.48,facing)
+                p+=radial.normalized()*(quad*weight*fade(.10,.25,t)*(1-fade(.79,.94,t)))
         # Seed sculpted contours in mesh geometry (not drawn-on shadows).
         torso=1-min(1,sum(value for name,value in w.items()
                          if name.startswith(('upperarm','lowerarm','shoulder','finger','wrist'))))
         rib=math.exp(-((z-1.27)/.145)**2)*torso
         p.x+=x*.13*rib*(1-fade(.17,.26,ax))
-        if y<-.035:
+        if y>.025:
+            # Taper the lats towards the waist and preserve the spinal groove.
+            lat=math.exp(-((ax-.118-.28*(z-1.23))/.055)**2-((z-1.23)/.120)**2)
+            scapula=math.exp(-((ax-.096)/.063)**2-((z-1.335)/.054)**2)
+            erector=math.exp(-((ax-.035)/.027)**2-((z-1.15)/.14)**2)
+            p.y+=torso*fade(.025,.105,y)*(.013*lat+.008*scapula+.006*erector)
+        elif y<-.035:
             pec_z=1.314+.14*(ax-.105)
             pec=math.exp(-((z-pec_z)/.060)**2-((ax-.105)/.072)**2)
             lower_edge=math.exp(-((z-(pec_z-.058))/.021)**2-((ax-.102)/.076)**2)
             abs_shape=sum(gain*math.exp(-((z-center)/width)**2-((ax-.047)/.036)**2)
                           for center,width,gain in ((1.193,.029,1.),(1.126,.029,.90),(1.063,.032,.73)))
             oblique=math.exp(-((ax-.123)/.049)**2-((z-1.135-.29*(ax-.11))/.118)**2)
-            p.y-=torso*fade(.04,.125,-y)*(.044*pec-.012*lower_edge+.019*abs_shape+.008*oblique)
+            p.y-=torso*fade(.04,.125,-y)*(.032*pec-.007*lower_edge+.013*abs_shape+.007*oblique)
         v.co=to_body @ p
     body.data.update()
 
