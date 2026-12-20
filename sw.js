@@ -1,4 +1,4 @@
-const CACHE = 'mf6-v6';
+const CACHE = 'mf6-v7';
 const FILES = [
   ...['push-up','floor-press','biceps-curl','hammer-curl','alternating-curl','crunch','leg-raise',
     'lateral-raise','shoulder-press','front-raise','bent-over-row','goblet-squat','calf-raise','glute-bridge']
