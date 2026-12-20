@@ -87,27 +87,40 @@ export function createAthlete(data) {
   const normals = Float32Array.from(decode(arrays.normalI8, Int8Array), n => n / 127);
   // Low-amplitude relief in meters, evaluated in the bind pose. Apply the
   // slope to the smooth source normals so the forms travel with the skeleton.
-  function torsoRelief(x, y) {
+  function torsoRelief(x, y, back) {
     const lateral = Math.abs(x);
     const bell = (cx, cy, rx, ry) => Math.exp(-(((lateral - cx) / rx) ** 2 + ((y - cy) / ry) ** 2));
+    if (back) {
+      const lat = bell(.109 + .31 * (y - 1.28), 1.285, .050, .116);
+      const scapula = bell(.095, 1.393, .060, .052);
+      const erector = bell(.034, 1.213, .025, .155);
+      return .011 * lat + .007 * scapula + .005 * erector;
+    }
     const pec = bell(.098, 1.371 + .07 * lateral, .079, .059);
     const abdomen = bell(.042, 1.251, .035, .033) + bell(.046, 1.179, .038, .034)
       + bell(.042, 1.108, .035, .034) + .55 * bell(.035, 1.044, .033, .035);
     const oblique = bell(.108, 1.146 + .55 * lateral, .025, .085);
-    return .008 * pec + .005 * abdomen + .003 * oblique;
+    const crease = bell(.095, 1.307 + .08 * lateral, .074, .020);
+    const midline = bell(0, 1.265, .012, .151);
+    return .016 * pec - .003 * crease + .009 * abdomen + .005 * oblique - .002 * midline;
   }
   const step = .001;
   for (let i = 0; i < points.length; i += 3) {
     const x = points[i], y = points[i + 1], z = points[i + 2];
-    if (y < .98 || y > 1.5 || Math.abs(x) > .23 || z < .018) continue;
+    if (y < .98 || y > 1.52 || Math.abs(x) > .22) continue;
     const n = v().fromArray(normals, i);
-    const front = T.MathUtils.smoothstep(n.z, .15, .80);
-    const h = front * torsoRelief(x, y);
+    const back = n.z < 0;
+    const gate = T.MathUtils.smoothstep(Math.abs(n.z), .15, .80)
+      * T.MathUtils.smoothstep(back ? -z : z, .01, .055)
+      * (1 - T.MathUtils.smoothstep(Math.abs(x), .17, .22))
+      * (1 - T.MathUtils.smoothstep(y, 1.46, 1.52));
+    if (!gate) continue;
+    const h = gate * torsoRelief(x, y, back);
     points[i] += n.x * h;
     points[i + 1] += n.y * h;
     points[i + 2] += n.z * h;
-    const slope = v(torsoRelief(x + step, y) - torsoRelief(x - step, y),
-      torsoRelief(x, y + step) - torsoRelief(x, y - step), 0).multiplyScalar(front / (2 * step));
+    const slope = v(torsoRelief(x + step, y, back) - torsoRelief(x - step, y, back),
+      torsoRelief(x, y + step, back) - torsoRelief(x, y - step, back), 0).multiplyScalar(gate / (2 * step));
     slope.addScaledVector(n, -slope.dot(n));
     n.sub(slope).normalize().toArray(normals, i);
   }
@@ -195,12 +208,30 @@ export function createAthlete(data) {
     hand.rollBones = Array.from({length: 6}, () => extraBone(hand.arm.start));
     const axis = offset(hand.arm.end, hand.arm.start);
     const lengthSquared = axis.lengthSq();
-    for (let i = 0; i < joints.length; i++) {
-      if (!forearmIndices.has(joints[i])) continue;
-      const point = v().fromArray(points, Math.floor(i / 4) * 3);
+    for (let i = 0; i < joints.length; i += 4) {
+      const retained = [];
+      let rollWeight = 0;
+      for (let j = i; j < i + 4; j++) {
+        if (forearmIndices.has(joints[j])) rollWeight += weights[j];
+        else if (weights[j]) retained.push([joints[j], weights[j]]);
+      }
+      if (!rollWeight) continue;
+      const point = v().fromArray(points, i / 4 * 3);
       const along = offset(point, hand.arm.start).dot(axis) / lengthSquared;
-      const band = Math.round(5 * T.MathUtils.smoothstep(along, .10, .88));
-      joints[i] = hand.rollBones[band].index;
+      const band = (hand.rollBones.length - 1) * T.MathUtils.smoothstep(along, .10, .88);
+      const lo = Math.floor(band), mix = band - lo;
+      // Interpolate adjacent twist bones without exceeding four influences.
+      if (retained.length === 3 || !mix) {
+        retained.push([hand.rollBones[Math.round(band)].index, rollWeight]);
+      } else {
+        retained.push([hand.rollBones[lo].index, rollWeight * (1 - mix)],
+          [hand.rollBones[lo + 1].index, rollWeight * mix]);
+      }
+      weights.fill(0, i, i + 4);
+      retained.forEach(([joint, weight], j) => {
+        joints[i + j] = joint;
+        weights[i + j] = weight;
+      });
     }
   }
   const skeleton = new T.Skeleton(skeletonRoot.children);
@@ -257,6 +288,31 @@ export function createAthlete(data) {
     for (const i of indices[group]) coverage[i] = 1;
     masks[group] = diffuse(diffuse(coverage));
   }
+
+  // Two independent, relative shape keys. Only the muscle belly moves,
+  // leaving the shoulder, elbow, hand and equipment transforms untouched.
+  const flex = hands.map(({side, sign}) => {
+    const upper = anatomy['upperArm' + side];
+    const axis = offset(upper.end, upper.start);
+    const delta = new Float32Array(points.length);
+    const slope = new Float32Array(points.length);
+    for (let i = 0; i < count; i++) {
+      if (!masks.biceps[i] || points[3 * i] * sign <= 0) continue;
+      const t = offset(v().fromArray(points, i * 3), upper.start).dot(axis) / axis.lengthSq();
+      if (t <= .18 || t >= .88) continue;
+      const n = v().fromArray(normals, i * 3);
+      const scale = .012 * masks.biceps[i] * T.MathUtils.smoothstep(n.z, -.12, .72);
+      const phase = Math.PI * (t - .18) / .70;
+      n.clone().multiplyScalar(scale * Math.sin(phase) ** 2).toArray(delta, i * 3);
+      const gradient = axis.clone().addScaledVector(n, -axis.dot(n));
+      gradient.multiplyScalar(-scale * Math.PI * Math.sin(2 * phase) / (.70 * axis.lengthSq()));
+      gradient.toArray(slope, i * 3);
+    }
+    return {position: new T.BufferAttribute(delta, 3), normal: new T.BufferAttribute(slope, 3)};
+  });
+  body.geometry.morphTargetsRelative = true;
+  for (const key of ['position', 'normal']) body.geometry.morphAttributes[key] = flex.map(shape => shape[key]);
+  body.updateMorphTargets();
 
   const neutral = new Float32Array(points.length);
   const shade = new Float32Array(count);
@@ -402,6 +458,8 @@ export function createAthlete(data) {
       const lower = anatomy.spineLower;
       const mid = anatomy.spineMid;
       const chest = anatomy.spineUpper;
+      // Bend from the upper arm first. The palm controls pronation near
+      // the wrist only, keeping the elbow stable through grip changes.
       const lowerRotation = rotation(X, torsoAngle + .19 * rep);
       const midRotation = rotation(X, torsoAngle + .38 * rep);
       chestRotation = rotation(X, torsoAngle + .54 * rep);
@@ -502,16 +560,19 @@ export function createAthlete(data) {
         elbow = shoulder.clone().addScaledVector(upperDirection.normalize(), upperLength);
         palm = elbow.clone().addScaledVector(direction.normalize(), lowerLength);
         // The neutral grip stays aligned across the palm as the arm moves.
-        handRotation = frame(direction, Z).multiply(hand.restFrame.clone().invert());
+        handRotation = frame(direction, Z.clone().multiplyScalar(sign)).multiply(hand.restFrame.clone().invert());
       } else {
         elbow = shoulder.clone().add(v(sign * .094, -Math.sqrt(upperLength ** 2 - .094 ** 2 - .025 ** 2), -.025));
         const armRep = alternating ? Math.max(0, Math.sin(2 * Math.PI * cycle) * sign) ** 2 : rep;
         const angle = curl || hammer || alternating ? .19 + 2.16 * armRep : .15;
         const direction = v(0, -Math.cos(angle), Math.sin(angle));
         palm = elbow.clone().addScaledVector(direction, lowerLength);
-        const across = hammer ? v(0, Math.sin(angle), Math.cos(angle)) : X;
+        const across = hammer ? v(0, sign * Math.sin(angle), sign * Math.cos(angle)) : X.clone().negate();
         handRotation = frame(direction, across).multiply(hand.restFrame.clone().invert());
       }
+      const bend = offset(elbow, shoulder).angleTo(offset(palm, elbow));
+      body.morphTargetInfluences[i] = (curl || alternating || hammer || row)
+        ? T.MathUtils.smoothstep(bend, .45, 2.35) : 0;
       let upperBase = chestRotation;
       if (shoulderPress) {
         // Preserve the elbow hinge plane as the upper arm rotates outward.
@@ -522,9 +583,11 @@ export function createAthlete(data) {
         upperBase = frame(posedUpper, posedHinge).multiply(frame(bindUpper, bindHinge).invert());
       }
       const upperRotation = aim(upper, shoulder, elbow, upperBase);
-      const lowerRotation = aim(arm, elbow, palm, push || shoulderPress ? upperRotation : handRotation);
+      // Bend from the upper arm first. The palm controls pronation near
+      // the wrist only, keeping the elbow stable through grip changes.
+      const lowerRotation = aim(arm, elbow, palm, upperRotation);
       let wristRoll = lowerRotation;
-      if (shoulderPress) {
+      if (!push) {
         const axis = offset(arm.end, arm.start).normalize().applyQuaternion(handRotation);
         wristRoll = new T.Quaternion().setFromUnitVectors(axis, offset(palm, elbow).normalize()).multiply(handRotation);
       }
